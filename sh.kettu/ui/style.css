@@ -373,7 +373,7 @@ svg { flex: none; display: block; }
 .composer textarea {
   display: block;
   width: 100%;
-  min-height: 1.75rem;
+  min-height: 3rem;
   border: 0;
   outline: 0;
   resize: none;
@@ -728,7 +728,7 @@ b, strong { font-weight: 600; }
 button, input, textarea, .rowline > * { min-width: 0; }
 button { color: inherit; }
 .top, .chat { position: relative; }
-.chat > .top .btn, .rail-foot small { flex: none; }
+.chat > .top .btn, .rail-foot small, .banner .btn { flex: none; }
 .menu.options {
   right: .6rem;
   left: auto;
@@ -828,7 +828,9 @@ mark.at { font-size: inherit; }
 #suggest .clip { display: block; }
 #suggest .note { padding: .6rem; }
 @media (max-width: 420px) {
-  #send { padding-inline: .45rem; }
+  .round .chips { gap: .3rem; }
+  .chip { gap: .26rem; padding-inline: .24rem .35rem; }
+  #stop, #send { padding-inline: .35rem; }
   .composer .bar { gap: .2rem; }
   .composer .count { position: absolute; top: -.2rem; right: 1rem; background: var(--bg-raised); }
 }
@@ -846,8 +848,10 @@ mark.at { font-size: inherit; }
 #memo { display: block; margin: .8rem 0; }
 #rename, .switch { flex-shrink: 0; }
 .tabs button:focus-visible { outline: 2px solid var(--focus); }
-.info .pane { scrollbar-gutter: stable; }
-.info .pane:has(.member) { scrollbar-gutter: auto; }
+@container (max-width: 20rem) {
+  .member .edit .btn.danger { flex-basis: 100%; justify-content: flex-start; }
+}
+.info { container-type: inline-size; }
 @media (max-width: 720px) {
   .info { width: 100%; }
 }
@@ -877,4 +881,14 @@ dialog [aria-live] { overflow: auto; max-height: 25dvh; }
   .pick { padding-inline: 0; gap: .45rem; }
   dialog .foot { padding-inline: .6rem; gap: .25rem; }
   dialog .foot .btn { white-space: normal; height: auto; min-height: 2.15rem; max-width: 100%; }
+}
+
+/* A scaled three-column window can leave the chat as narrow as a phone. */
+.chat { container: chat / inline-size; }
+@container chat (max-width: 31rem) {
+  .chat > .top > .btn .label { display: none; }
+  .chat > .top > .btn { width: 2.15rem; padding: 0; }
+  .dock { padding-inline: .6rem; }
+  .log { padding-inline: .75rem; }
+  .event { padding-left: 0; }
 }

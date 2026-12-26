@@ -48,10 +48,37 @@ export function composer(ui) {
   const input = () => byId('input')
   const value = () => drafts.get(room().id) || ''
 
+  let observed, width, lastRoom, lastPlaceholder
+  function scheduleResize() {
+    requestAnimationFrame(() => {
+      if (observed?.isConnected && !observed.composing) resize(observed)
+    })
+  }
+  // Only width changes affect wrapping. Updating height inside observer delivery
+  // would otherwise trigger another resize notification in the same frame.
+  const observer = new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width === width) return
+    width = entry.contentRect.width
+    scheduleResize()
+  })
+  ui.observeInput = () => {
+    const field = input()
+    if (field !== observed) {
+      observer.disconnect()
+      observed = field
+      observer.observe(field)
+    }
+    if (lastRoom !== room().id || lastPlaceholder !== field.placeholder) {
+      lastRoom = room().id
+      lastPlaceholder = field.placeholder
+      scheduleResize()
+    }
+  }
+
   function refresh() {
     const restore = rememberScroll()
     render(byId('composer'), controls())
-    resize(input())
+    if (!input().composing) resize(input())
     restore()
   }
 
@@ -160,7 +187,10 @@ export function composer(ui) {
       h('textarea', {
         id:'input', value:text, rows:1, maxlength:1800, disabled, 'aria-label':t('message'),
         placeholder:t(disabled ? 'no_members' : 'placeholder'), 'aria-controls':'suggest',
-        oncompositionstart:e => { e.target.composing = true; hide() },
+        oncompositionstart:e => {
+          e.target.composing = true
+          hide()
+        },
         oncompositionend:e => { e.target.composing = false; update() },
         oninput:update, onkeydown:keydown, onclick:hide,
         onkeyup:e => { if (['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) hide() }

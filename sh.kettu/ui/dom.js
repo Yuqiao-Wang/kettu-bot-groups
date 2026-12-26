@@ -49,8 +49,11 @@ function setProps(node, previous, next) {
   for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
     if (key === 'key' || previous[key] === next[key]) continue
     const value = next[key]
-    if (key.startsWith('on')) node[key] = value || null
-    else if (key === 'value') {
+    if (key.startsWith('on')) {
+      const type = key.slice(2)
+      if (previous[key]) node.removeEventListener(type, previous[key])
+      if (value) node.addEventListener(type, value)
+    } else if (key === 'value') {
       if (node.value !== value && !node.composing) node.value = value ?? ''
     } else if (value == null || value === false) node.removeAttribute(key)
     else node.setAttribute(key, value === true ? '' : String(value))
@@ -80,11 +83,12 @@ export function render(parent, children) {
       } else node = document.createElement(item.tag)
       node.renderKey = key
     }
-    if (item.tag) {
+    if (item.tag && node.renderTree !== item) {
+      node.renderTree = item
       setProps(node, node.renderProps || {}, item.attrs)
       node.renderProps = item.attrs
       render(node, item.children)
-    } else if (node.data !== String(item)) node.data = String(item)
+    } else if (!item.tag && node.data !== String(item)) node.data = String(item)
     if (node !== cursor) parent.insertBefore(node, cursor)
     cursor = node.nextSibling
   })

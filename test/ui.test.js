@@ -1,3 +1,5 @@
+import { outbox } from '../sh.kettu/ui/chat.js'
+import { operations } from '../sh.kettu/ui/actions.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -79,4 +81,80 @@ test('round members appear once, with current work overriding past and future tu
   const states = turnStates({route:{tags:['ada','ben']}, done:['ada','ben'], queue:['ada','ben'],
     current:{tag:'ada',state:'working'}, failed:['cy']})
   assert.deepEqual([...states], [['ada','replying'],['ben','inQueue'],['cy','unfinishedState']])
+})
+
+test('the page stays local and uses theme tokens and scalable type', () => {
+  const dir = 'sh.kettu/ui/'
+  for (const name of readdirSync(dir)) {
+    const file = readFileSync(dir + name,'utf8')
+    if (name.endsWith('.css')) {
+      const css = file.replace(/\/\*[\s\S]*?\*\//g,'')
+      assert.doesNotMatch(css, /#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklch|oklab|color)\s*\(/i)
+      assert.doesNotMatch(css, /(?:^|[\s:,(])(?:white|black|red|blue|orange|gray|grey|green)(?=[\s;,)])/i)
+      assert.doesNotMatch(css, /(?:box|text)-shadow\s*:|font(?:-size)?\s*:[^;]*\dpx/i)
+      for (const [,size] of css.matchAll(/(?:font-size|--fs-\w+)\s*:\s*([\d.]+)rem/g)) {
+        assert.ok(Number(size) >= .846)
+      }
+      assert.match(css, /prefers-reduced-motion/)
+      assert.match(css, /:focus-visible/)
+    } else {
+      assert.doesNotMatch(file, /\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval|new Function|DOMParser)\b/,name)
+      assert.doesNotMatch(file, /\b(?:fetch|WebSocket|XMLHttpRequest|EventSource|sendBeacon|importScripts)\b|(?:href|src)=["']https?:/i,name)
+      for (const [,key] of file.matchAll(/\b(?:t|button)\('(\w+)'/g)) assert.ok(messages[key],key)
+    }
+  }
+})
+
+function fakePage(ctx) {
+  const sent = []
+  ctx.mock.timers.enable({apis:['setTimeout']})
+  globalThis.kettu = {postMessage:message => sent.push(message)}
+  ctx.after(() => { delete globalThis.kettu })
+  return sent
+}
+
+test('independent sends survive a room switch, rejection, retry and late confirmation', ctx => {
+  const sent = fakePage(ctx)
+  const queue = outbox(() => {})
+  queue.send('a','one')
+  queue.send('b','two')
+  const [a,b] = sent
+  assert.notEqual(a.client,b.client)
+  queue.receive({error:{client:b.client,code:'queue_full',a:{}}})
+  assert.equal(queue.forRoom('b')[0].error.code,'queue_full')
+  ctx.mock.timers.tick(9999)
+  assert.ok(!queue.forRoom('a')[0].error)
+  ctx.mock.timers.tick(1)
+  assert.equal(queue.forRoom('a')[0].error.code,'noAck')
+  queue.retry(queue.forRoom('a')[0])
+  assert.deepEqual(sent[2],a)
+  assert.equal(queue.forRoom('a').length,1)
+  queue.receive({accepted:a.client})
+  ctx.mock.timers.tick(15000)
+  assert.equal(queue.forRoom('a')[0].accepted,true)
+  assert.equal(queue.forRoom('a')[0].error,undefined)
+  queue.receive({room:{log:[{client:a.client}]}})
+  assert.equal(queue.forRoom('a').length,0)
+  queue.receive({room:{log:[{client:b.client}]}})
+  assert.equal(queue.forRoom('b').length,0)
+})
+
+test('member saves wait for the right acknowledgement and unlock after a timeout', ctx => {
+  const sent = fakePage(ctx)
+  const ops = operations({data:{room:{id:'test'}},draw() {}})
+  ops.run('member',[{type:'role',role:'UI'},{type:'authorize',on:true}])
+  assert.equal(ops.attrs('member')['aria-busy'],'true')
+  assert.deepEqual(sent,[{type:'role',room:'test',role:'UI'}])
+  assert.equal(ops.receive({done:'memory'}),false)
+  assert.equal(ops.receive({error:{client:'x',code:'queue_full'}}),false)
+  assert.equal(sent.length,1)
+  ops.receive({done:'role'})
+  assert.deepEqual(sent[1],{type:'authorize',room:'test',on:true})
+  ctx.mock.timers.tick(10000)
+  assert.equal(ops.attrs('member').disabled,false)
+  assert.deepEqual(ops.notice('member').children,[t('noAck')])
+  ops.run('dialog',[{type:'create',title:''}])
+  ops.receive({error:{code:'name_required',a:{}}})
+  assert.deepEqual(ops.notice('dialog').children,[t('name_required')])
+  assert.equal(ops.attrs('dialog').disabled,false)
 })

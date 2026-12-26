@@ -103,7 +103,8 @@ export function transcript(ui, empty) {
     else rows.push(reply(ui,m,people.get(m.tag),tags,key))
   }
   const scroll = e => {
-    if (bottom(e.currentTarget)) byId('newMessages').hidden = true
+    following = bottom(e.currentTarget)
+    if (following) byId('newMessages').hidden = true
   }
   return h('div', {class:'stream',key:'stream'},
     h('div',{id:'log',key:room.id,class:'log',role:'log','aria-label':t('transcript'),onscroll:scroll},rows),
@@ -114,6 +115,16 @@ export function transcript(ui, empty) {
     },'line',{id:'newMessages',hidden:true}))
 }
 
+let following = true
+let observer
+function observe(log) {
+  observer?.disconnect()
+  observer = new ResizeObserver(() => {
+    if (following) log.scrollTop = log.scrollHeight
+  })
+  observer.observe(log)
+}
+
 // Capture before the layout changes, including changes to the height of the composer.
 export function rememberScroll() {
   const old = byId('log')
@@ -121,8 +132,13 @@ export function rememberScroll() {
   const last = old?.lastElementChild?.renderKey
   return () => {
     const log = byId('log')
-    if (!log) return
-    if (log !== old || follow) {
+    if (!log) {
+      observer?.disconnect()
+      return
+    }
+    if (log !== old) observe(log)
+    following = log !== old || follow
+    if (following) {
       log.scrollTop = log.scrollHeight
       byId('newMessages').hidden = true
     } else if (last !== log.lastElementChild?.renderKey) byId('newMessages').hidden = false

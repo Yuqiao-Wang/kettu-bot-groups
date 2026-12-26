@@ -20,6 +20,18 @@ const dock = composer(ui)
 const panel = infoPanel(ui)
 const ops = ui.ops = operations(ui)
 let connectionTimer, sideOpener, dialogOpener
+let logTree, logSignature
+
+// Settings drafts, clocks and unrelated group updates do not change the transcript.
+function messages(room) {
+  const local = ui.outbox.forRoom(room.id).map(({client,error,accepted}) => [client,error,accepted])
+  const signature = JSON.stringify([room.id, room.seq, room.log, room.people, room.pending, local])
+  if (logSignature !== signature) {
+    logTree = transcript(ui, empty)
+    logSignature = signature
+  }
+  return logTree
+}
 
 function connect() {
   clearTimeout(connectionTimer)
@@ -45,7 +57,7 @@ function receive(msg) {
   }
   ui.outbox.receive(msg)
   const handled = ops.receive(msg)
-  if (msg.error && msg.error.client == null && (!handled || (ui.dialog && !ops.notice('dialog')))) {
+  if (msg.error && (!ui.data || msg.error.client == null) && (!handled || (ui.dialog && !ops.notice('dialog')))) {
     ui.error = msg.error
   }
   draw()
@@ -55,7 +67,7 @@ function closeSide(restore = true) {
   if (ui.rail) ui.rail = false
   else ui.info = false
   draw()
-  if (restore) sideOpener?.focus()
+  if (restore) (sideOpener || byId(ui.tab))?.focus()
 }
 function showInfo(tab, opener) {
   ui.info = true
@@ -88,7 +100,7 @@ modal.oncancel = e => {
 }
 
 function connection() {
-  const skeleton = i => box('msg', span('avatar'), box('grow', box('skel'), box('skel longer')))
+  const skeleton = () => box('msg', span('avatar'), box('grow', box('skel'), box('skel longer')))
   return [
     h('aside', {class:'rail'}, box('top', h('h2', {}, t('groups'))), !ui.error && [1,2,3].map(skeleton)),
     h('section', {class:'chat'}, box('top', h('h1', {}, t(ui.error ? 'title' : 'connecting'))),
@@ -112,7 +124,7 @@ function groupRow(g) {
     line = g.needs ? t('approval',{tag}) : (tag ? t('working',{tag}) : t('picking')) + '…'
   }
   return h('button', {
-    key:g.id, class:'group', title:name, 'aria-current':String(g.id === room.id),
+    key:g.id, class:'group', title:name, ...ops.attrs('pick',g.id), 'aria-current':String(g.id === room.id),
     onclick:() => {
       if (g.id !== room.id) ops.run('pick', [{type:'pick', id:g.id}], '', () => { ui.rail = false })
       else if (ui.rail) closeSide()
@@ -125,7 +137,7 @@ function groupRow(g) {
 
 function rail() {
   const n = ui.data.hosts.filter(host => host.online).length
-  return h('aside', {id:'rail', class:'rail' + (ui.rail ? ' show' : '')},
+  return h('aside', {id:'rail', inert:ui.info && !wide.matches, class:'rail' + (ui.rail ? ' show' : '')},
     box('top', h('h2', {class:'grow'}, t('groups')),
       button('create','plus',e => openDialog('create',e.currentTarget),'icon',{id:'new'})),
     h('nav', {id:'groups',class:'groups'}, ui.data.groups.map(groupRow)),
@@ -189,26 +201,33 @@ function empty(room) {
 }
 
 function draw() {
-  document.title = t('title')
+  if (document.title !== t('title')) document.title = t('title')
   if (!ui.data) return render(app, connection())
   const {room, warning} = ui.data
   const restore = rememberScroll()
   const overlay = ui.rail || (ui.info && !wide.matches)
-  app.dataset.info = ui.info ? 'open' : 'closed'
+  const layout = ui.info ? 'open' : 'closed'
+  if (app.dataset.info !== layout) app.dataset.info = layout
   render(app, [
     rail(),
     h('section',{id:'chat',class:'chat',inert:overlay},
       header(room), alertBox(warning,true), alertBox(ui.error), ops.notice('refresh'),
-      transcript(ui, empty), dock()),
+      messages(room), dock()),
     panel(),
     overlay && h('div',{key:'scrim',class:'scrim',onclick:() => closeSide()})
   ])
+  ui.observeInput()
   if (ui.dialog) render(modal, dialogContent(ui))
   else if (modal.childNodes.length) render(modal, [])
   restore()
 }
 
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && modal.open && !e.isComposing) {
+    e.preventDefault()
+    closeDialog()
+    return
+  }
   if (e.key !== 'Escape' || e.isComposing || modal.open || e.defaultPrevented) return
   if (ui.more) {
     ui.more = false
@@ -225,6 +244,10 @@ document.addEventListener('pointerdown', e => {
 wide.onchange = () => { ui.info = wide.matches; draw() }
 narrow.onchange = () => { ui.rail = false; draw() }
 language(kettu.locale)
-kettu.onLocale(locale => { language(locale); draw() })
+kettu.onLocale(locale => {
+  language(locale)
+  logSignature = null
+  draw()
+})
 kettu.onMessage(receive)
 connect()

@@ -1,5 +1,5 @@
 import { h, span, box, button, avatar } from './dom.js'
-import { t, computer } from './i18n.js'
+import { t, computer, title } from './i18n.js'
 import { day, clock, turnStates } from './text.js'
 
 export function toggle(label, on, click, attrs = {}) {
@@ -59,7 +59,7 @@ function members(ui, draft) {
   const { ops, data:{room, round} } = ui
   function rename() {
     const name = draft.title
-    if (name == null || room.title === name.trim()) return
+    if (name == null || title(room) === name.trim()) return
     ops.run('rename',[{type:'rename', title:name}],'saved',() => {
       if (draft.title === name) delete draft.title
     })
@@ -72,11 +72,11 @@ function members(ui, draft) {
     h('h4',{},t('settings')),
     h('div',{class:'rowline',key:'rename'},
       h('input',{class:'field grow',id:'groupName',maxlength:32,'aria-label':t('groupName'),
-        placeholder:t('groupName'),value:draft.title ?? room.title,
+        placeholder:t('groupName'),value:draft.title ?? title(room),
         oninput:e => { draft.title = e.target.value; ui.draw() },
         onkeydown:e => { if (!e.isComposing && e.key === 'Enter') rename() }}),
       button('rename',null,rename,'line',{id:'rename', ...ops.attrs('rename'),
-        disabled:ops.attrs('rename').disabled || (draft.title ?? room.title).trim() === room.title})),
+        disabled:ops.attrs('rename').disabled || (draft.title ?? title(room)).trim() === title(room)})),
     ops.notice('rename'))
 }
 
