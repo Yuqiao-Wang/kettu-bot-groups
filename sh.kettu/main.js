@@ -251,7 +251,17 @@ const oldAnimals = new Map([
   ['compass','lion'], ['anvil','elephant'], ['spark','whale']
 ])
 const palettes = ['fox','slate','sage','indigo','amber','rose','cyan','plum']
+// Kettu 0.1.109 keeps the same twelve animals in its "origami" avatar pack and describes them as
+// {kind:'pack', packId:'origami', avatarId, palette} plus file names. Each default is the pack's own.
+const packPalettes = {fox:'fox', owl:'indigo', whale:'plum', turtle:'sage', penguin:'cyan', elephant:'slate',
+  rabbit:'rose', bear:'amber', lion:'amber', snail:'fox', bat:'plum', lamb:'cyan'}
 function portableAvatar(value) {
+  if (value?.kind === 'pack') {
+    // Other packs only name image files, which a plugin cannot read.
+    const preset = value.avatarId
+    if (value.packId !== 'origami' || !animals.includes(preset)) return null
+    return {kind:'preset', preset, palette:palettes.includes(value.palette) ? value.palette : packPalettes[preset]}
+  }
   if (!value || !palettes.includes(value.palette)) return null
   const {kind, palette} = value
   if (kind === 'preset') {

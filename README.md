@@ -19,7 +19,7 @@
 - 点聊天顶部的群头像，或在「成员 → 群设置」点「编辑群头像」。保存后，群列表和聊天顶部会一起更新。选「群名首字」恢复默认。
 - 点成员列表或发言旁的头像，预览后保存。只改变这位成员在当前群的显示，不改 Kettu Bot 资料，也不影响其他群。选「跟随 Bot」恢复自动同步。本机名单在打开页面、重新聚焦及页面可见期间每十秒核对一次。远端成员在查找或回答时更新。
 - 可选折纸动物、文字或本机图片。图片支持 PNG、JPEG 和 WebP，最大 8 MB、4,000 万像素，居中裁成方形。只在建群电脑的插件数据里保存缩略图，不向模型、Bot 或共享电脑发送自定义头像。
-- Kettu 0.1.108 可提供折纸和文字头像。插件读不到 Kettu 内上传的图片和头像包原图，默认显示首字，可在「图片 → 选择图片」中另选本机文件。原生手机列表不支持自定义头像，编辑请用桌面或网页版群聊。
+- 成员默认显示 Bot 在 Kettu 里的头像：12 种折纸动物连同配色（Kettu 0.1.108 的预设头像，以及 0.1.109 起的「折纸动物」头像包），还有文字头像。插件读不到上传图片和其他头像包的原图，这类头像默认显示首字，可在「图片 → 选择图片」中另选本机文件。原生手机列表不支持自定义头像，编辑请用桌面或网页版群聊。
 
 ## 手机与跨机共享
 
@@ -63,7 +63,7 @@ Install **Bot Groups** from this repository via **Marketplace → Add → GitHub
 
 Click the group avatar in the chat header or **Edit group avatar** under **Members → Group settings**. Click a member’s avatar in the member list or beside a reply. Preview and save an origami animal, a monogram or a local image. **Initial** resets a group avatar. **Follow Bot** restores the latest available Bot avatar. Changes stay in that group and do not change Bot profiles. Local profiles refresh on open, focus and every ten seconds while visible. Remote profiles refresh on discovery or reply.
 
-PNG, JPEG and WebP files up to 8 MB and 40 megapixels are center-cropped. Only a square thumbnail is stored on the group host. Custom avatars are excluded from model prompts, Bot jobs and peer messages. Kettu 0.1.108 exposes preset and monogram avatars but no image data for uploads or avatar packs. If only an initial appears, use **Photo → Choose image**. The native mobile lists cannot display custom avatars. Use the desktop or web group page to edit them.
+PNG, JPEG and WebP files up to 8 MB and 40 megapixels are center-cropped. Only a square thumbnail is stored on the group host. Custom avatars are excluded from model prompts, Bot jobs and peer messages. Members show their Kettu Bot avatar by default: the twelve origami animals with their palette (presets in Kettu 0.1.108, the Origami Animals pack from 0.1.109) and monograms. Kettu provides no image data for uploads or other avatar packs. If only an initial appears, use **Photo → Choose image**. The native mobile lists cannot display custom avatars. Use the desktop or web group page to edit them.
 
 The group host stores up to 20 groups with 32 members and eight queued posts each. Each group keeps up to 160 entries and 48,000 UTF-16 code units of text. Posts allow 1,800 units and notes 1,500. Native history lists the latest 60 entries. Roles, notes, questions and selected recent or relevant messages can reach the routing model and participating Bots and their models, including later members. Keep secrets and private conversations out of groups. Personal chat history is never forwarded automatically. Bot prompts stay in Chinese.
 

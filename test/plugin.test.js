@@ -722,6 +722,66 @@ test('Bot cards expose only normalized, portable avatar fields', async () => {
     [...Object.values(legacy).map(preset), letters('🐰A'), ...invalid.map(() => null)])
 })
 
+// Kettu 0.1.109 moved its twelve built-in animals into the "origami" avatar pack, so list_bots
+// now describes them as pack avatars with file names. The same figures must be recognized.
+const packFiles = {file:'avatar-idle.a260d2b250bc.svg', rigFile:'avatar-rig.49d8defc0e60.json',
+  stateFiles:{idle:'avatar-idle.a260d2b250bc.svg', working:'avatar-working.be5cb483c2d9.svg',
+    needs:'avatar-needs.5f0316001eec.svg', paused:'avatar-paused.36926f769418.svg',
+    done:'avatar-done.bc846214f794.svg'}}
+const origami = (avatarId,palette,extra) =>
+  ({kind:'pack',packId:'origami',avatarId,mode:'tinted',palette,...packFiles,...extra})
+const packDetails = /avatar-idle|stateFiles|rigFile|packId/
+
+test('Kettu 0.1.109 origami pack avatars show the same animals and palettes', async () => {
+  const w = world()
+  const shown = (preset,palette) => ({kind:'preset',preset,palette})
+  const cases = [
+    [origami('fox','fox'), shown('fox','fox')],
+    [origami('penguin','cyan'), shown('penguin','cyan')],
+    [origami('owl','indigo'), shown('owl','indigo')],
+    [origami('whale','plum'), shown('whale','plum')],
+    [origami('turtle','sage'), shown('turtle','sage')],
+    [origami('rabbit','rose'), shown('rabbit','rose')],
+    [origami('bear','slate'), shown('bear','slate')],
+    // Without a usable palette the animal keeps the pack's own default.
+    [origami('lamb',undefined), shown('lamb','cyan')],
+    [origami('lion','url(secret)'), shown('lion','amber')],
+    // Other packs and unknown figures have no drawing here.
+    [origami('fox','fox',{packId:'pixel-pets'}), null],
+    [origami('dragon','fox'), null],
+    [origami('__proto__','fox'), null],
+    [origami(['fox'],'fox'), null],
+    [{kind:'pack',packId:'origami',palette:'fox'}, null]
+  ]
+  w.state.bots = cases.map(([avatar],i) => ({id:String(i),handle:'b'+i,avatar}))
+  const page = await w.ui('open')
+  assert.deepEqual(page.bots.map(b => b.avatar), cases.map(([,expected]) => expected))
+  assert.doesNotMatch(JSON.stringify(page), packDetails)
+})
+
+test('members and shared cards follow an origami pack avatar without its file names', async () => {
+  const w = world()
+  const owl = {kind:'preset',preset:'owl',palette:'indigo'}
+  w.state.hosts = [{id:'peer', name:'Laptop', platform:'linux', online:true}]
+  w.state.bots = [{...bots[0],avatar:origami('fox','rose')},bots[1]]
+  await w.invite()
+  assert.deepEqual(w.last().room.people.map(b => b.avatar), [{kind:'preset',preset:'fox',palette:'rose'},null])
+  // A Bot that changes its animal in Kettu is followed on the next refresh.
+  w.state.bots = [{...bots[0],avatar:origami('owl','indigo')},bots[1]]
+  assert.deepEqual((await w.ui('open')).room.people[0].avatar, owl)
+  await w.ui('scan')
+  const {channel,payload:{key}} = w.plugin.remoteSent.at(-1)
+  await w.ui('share',{id:'a',host:'peer',on:true})
+  const receive = payload => w.plugin.emit('remote.message',{channel,fromHostId:'peer',payload})
+  await receive({op:'list',key})
+  const sent = w.plugin.remoteSent.at(-1).payload
+  assert.deepEqual(sent.bots[0].avatar, owl)
+  assert.doesNotMatch(JSON.stringify(sent), packDetails)
+  await receive({op:'cards',key,bots:[{...bots[2],avatar:origami('whale','plum')}]})
+  assert.deepEqual(w.last().bots.find(b => b.host === 'peer').avatar, {kind:'preset',preset:'whale',palette:'plum'})
+  assert.doesNotMatch(JSON.stringify(Object.fromEntries(w.plugin.storage)), packDetails)
+})
+
 test('roster refresh overrides saved avatars, including null, without updating old storage', async () => {
   const w = world()
   const original = {kind:'preset',preset:'fox',palette:'rose'}

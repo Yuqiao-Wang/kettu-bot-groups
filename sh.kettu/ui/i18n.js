@@ -15,7 +15,7 @@ export const messages = {
   avatarReading: ['正在读取图片…','Reading image…'],
   avatarImages: ['PNG、JPEG 或 WebP，最大 8 MB。居中裁成方形，只保存缩略图。','PNG, JPEG or WebP up to 8 MB. Only a centered square thumbnail is saved.'],
   avatarFailed: ['无法读取图片，请选择另一张。','Could not read this image. Choose another one.'],
-  avatarUnavailable: ['未读到可显示的 Bot 头像。Kettu 不提供上传图片和头像包的原图，可在「图片」中重新选择。','No displayable Bot avatar. Kettu does not provide uploaded or pack images. Choose a local image under Photo.'],
+  avatarUnavailable: ['未读到可显示的 Bot 头像。折纸动物和文字头像会自动显示，上传图片和其他头像包的原图读不到，可在「图片」中重新选择。','No displayable Bot avatar. Origami animals and monograms appear automatically. Uploaded images and other avatar packs cannot be read. Choose a local image under Photo.'],
   avatarColor: ['配色','Color'],
   avatarAnimals: ['鲸鱼 狐狸 大象 企鹅 兔子 小熊 猫头鹰 狮子 海龟 蜗牛 蝙蝠 小羊','Whale Fox Elephant Penguin Rabbit Bear Owl Lion Turtle Snail Bat Lamb'],
   avatarColors: ['橙色 石板灰 草绿 靛蓝 琥珀 粉红 青色 梅紫','Orange Slate Sage Indigo Amber Rose Cyan Plum'],
