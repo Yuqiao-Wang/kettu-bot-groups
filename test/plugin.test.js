@@ -575,3 +575,21 @@ test('longest member lists keep full handles and quota text within view limits',
     assert.ok(data.rows[0].subtitle.length >= 290)
   }
 })
+
+test('Kettu loads the localized catalog, original views and bilingual tool description', () => {
+  const { entry, manifest } = world().plugin
+  assert.equal(manifest.version, '0.3.2')
+  assert.equal(typeof manifest.description, 'string')
+  assert.deepEqual(entry.views.map(v => v.id), ['room','history','groups','compose'])
+  for (const texts of [entry.title, entry.description, ...entry.views.map(v => v.title)]) {
+    assert.match(texts['zh-CN'], /\p{Script=Han}/u)
+    assert.match(texts.en, /[a-z]/i)
+    assert.doesNotMatch(texts.en, /\p{Script=Han}/u)
+  }
+  const help = entry.tools.find(tool => tool.name === 'group_help')
+  assert.equal(typeof help.description, 'string')
+  assert.match(help.description, /密钥/)
+  assert.match(help.description, /secrets/)
+  assert.doesNotMatch(help.description, /\n/)
+  assert.ok(help.description.length <= 4000)
+})
