@@ -109,9 +109,17 @@ export function botAvatar(bot, size = 32, state = 'idle') {
   }
   const initial = Array.from(bot.name?.trim() || 'B')[0].toUpperCase()
   return h('span', attrs,
-    !preset && span('bot-letter', letters || initial),
+    !preset && h('span',{class:'bot-letter',hidden:photo},letters || initial),
     photo && h('img',{key:avatar.src,src:avatar.src,alt:'',class:'avatar-photo',
-      onerror:e => { e.currentTarget.hidden = true }}),
+      onload:e => {
+        const letter = e.currentTarget.previousElementSibling
+        if (letter) letter.hidden = true
+      },
+      onerror:e => {
+        e.currentTarget.hidden = true
+        const letter = e.currentTarget.previousElementSibling
+        if (letter) letter.hidden = false
+      }}),
     (preset || (marks && state !== 'idle')) && h('span', {
       key:'figure', class:'kbf', 'data-fig':preset, 'data-state':state,
       'data-quiet':quiet, 'data-marks':marks

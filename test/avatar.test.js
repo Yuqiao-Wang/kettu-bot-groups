@@ -176,3 +176,18 @@ test('a live dot grid keeps its own identity when an unread count replaces it', 
   assert.equal(typeof turnDots.attrs.key,'string')
   assert.equal(turnDots.children.length,9)
 })
+
+test('photo tiles do not show initials through transparent pixels and fall back on decode failure',() => {
+  const src = 'data:image/webp;base64,UklGRk4AAABXRUJQVlA4IEIAAAAQBACdASpAAEAAPm02mEkkIyKhIggAgA2JaQB2APwAACTYCvELjALiAAD+7kMf//iGej1Ml3//zBK/IN1yAAAAAAA='
+  const tile = botAvatar({name:'Ada',avatar:{kind:'photo',src}},32,'working')
+  const image = tile.children.find(node=>node.tag==='img')
+  const fallback = tile.children.find(node=>node.attrs.class==='bot-letter')
+  assert.equal(image.attrs.src,src)
+  assert.equal(fallback.attrs.hidden,true)
+  assert.ok(classes(tile).has('kbf-mark--run'))
+  const letter = {hidden:true}
+  const element = {previousElementSibling:letter}
+  image.attrs.onerror({currentTarget:element})
+  assert.ok(element.hidden)
+  assert.equal(letter.hidden,false)
+})
