@@ -57,7 +57,7 @@ export const messages = {
   missing_group: ['找不到这个群聊。请从群聊列表重新选择。', 'Group not found. Pick another group from Groups.'],
   switched: ['群聊已切换，请重试。', 'The group changed. Try again.'],
   name_required: ['请输入群名', 'Enter a group name.'],
-  group_limit: ['当前示例最多保留 20 个群。', 'This example supports up to 20 groups.'],
+  group_limit: ['最多可以创建 20 个群聊。', 'You can create up to 20 groups.'],
   missing_host: ['找不到这台配对电脑', 'Paired computer not found.'],
   refresh_local: ['请刷新本机 Bot 列表', 'Refresh the list of local Bots.'],
   refresh_members: ['请先刷新成员列表', 'Refresh the member list first.'],

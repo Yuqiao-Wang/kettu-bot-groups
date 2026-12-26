@@ -88,7 +88,7 @@ const messages = {
   missing_group: ['找不到这个群聊。请从群聊列表重新选择。', 'Group not found. Pick another group from Groups.'],
   switched: ['群聊已切换，请重试。', 'The group changed. Try again.'],
   name_required: ['请输入群名', 'Enter a group name.'],
-  group_limit: ['当前示例最多保留 20 个群。', 'This example supports up to 20 groups.'],
+  group_limit: ['最多可以创建 20 个群聊。', 'You can create up to 20 groups.'],
   missing_host: ['找不到这台配对电脑', 'Paired computer not found.'],
   refresh_local: ['请刷新本机 Bot 列表', 'Refresh the list of local Bots.'],
   refresh_members: ['请先刷新成员列表', 'Refresh the member list first.'],
@@ -201,19 +201,27 @@ function portableAvatar(value) {
   return null
 }
 function card(b,host,label) {
-  if(!b||!cap(b.id,160)||!/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(b.handle))return null
+  if(!b||!cap(b.id,160)||typeof b.handle !== 'string'||!/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(b.handle))return null
   return {key:idOf(host,b.id),id:b.id,host,label,handle:b.handle.toLowerCase(),
     avatar:portableAvatar(b.avatar),name:cap(b.name,48)||b.handle,role:cap(host===SELF?b.description:b.role,140)}
 }
 async function readLocal(){
   const {bots}=await tool('list_bots',{})
   if(!Array.isArray(bots))throw problem('invalid_roster')
-  return bots.filter(b=>!b.paused && !b.collab?.private && !b.external && !b.service &&
+  return bots.filter(b=>b && !b.paused && !b.collab?.private && !b.external && !b.service &&
     b.takesJobs===undefined && b.status!=='paused').map(b=>card(b,SELF,'本机')).filter(Boolean)
+}
+function syncNames(cards) {
+  const names = new Map(cards.map(b => [b.key, b.name]))
+  for (const room of db.rooms) for (const b of room.people) {
+    if (names.has(b.key)) b.name = names.get(b.key)
+  }
 }
 async function refreshLocal(){
   rosterKnown = false
   roster = await readLocal()
+  syncNames(roster)
+  if (warning?.code === 'bots_unavailable') warning = null
   rosterKnown = true
 }
 async function syncLocal() {
@@ -221,13 +229,15 @@ async function syncLocal() {
   const next = await readLocal()
   if (rosterKnown && JSON.stringify(next) === JSON.stringify(roster)) return
   roster = next
+  syncNames(next)
+  if (warning?.code === 'bots_unavailable') warning = null
   rosterKnown = true
   await publish({sync:true})
 }
 async function refreshHosts(){
   try{
     const list=await kettu.call('remote.hosts.list')
-    hosts=list.map(h=>({id:h.id,name:cap(h.name,60)||h.id,online:!!h.online}))
+    hosts=list.filter(h => !h.isSelf).map(h=>({id:h.id,name:cap(h.name,60)||h.id,online:!!h.online}))
     peers=peers.filter(p=>hosts.some(h=>h.id===p.id&&h.online))
   } catch { hosts=[];peers=[];warning ||= {code:'hosts_unavailable', a:{}} }
 }
@@ -447,7 +457,7 @@ async function result(id,requestId){
   const status=x.request.status
   if(status==='delivered') {
     if(!cap(x.reply,3100))throw problem('empty')
-    return {status,text:cap(x.reply,3100)+(x.reply_cut?'…（已截断）':'')}
+    return {status,text:cap(x.reply,3100)+(x.reply_cut?'…':'')}
   }
   if(['expired','failed','cancelled','approval_timeout'].includes(status))throw problem(status, {}, '工作未完成 · '+status)
   return {status}
@@ -652,6 +662,7 @@ async function remote(from,p){
     }
     peers=peers.filter(x=>x.id!==from)
     peers.push({id:from,bots})
+    syncNames(bots)
     if (changed) await persist()
     return publish()
   }
@@ -1063,6 +1074,8 @@ async function queryHost(host,id,p){
   }finally{replies.delete(key);clearTimeout(timeout)}
 }
 exports.group_help=async (input,{session})=>{
+  check(['list','read','post'].includes(input?.op),'不支持该求助操作。Unsupported operation.')
+  if (input.op !== 'list') check(cap(input.host,160),'请提供 host。Specify the host from list.')
   const id=await callerBot(session)
   const targets=await enqueue(async()=>db.shared.filter(x=>x.id===id).map(x=>x.host))
   if(input.op==='list'){

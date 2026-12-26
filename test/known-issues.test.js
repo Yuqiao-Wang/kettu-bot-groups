@@ -120,13 +120,13 @@ test('a continuation tells the asker when help failed', async () => {
 })
 
 for (const [op,reason] of [['bogus',/不支持|unsupported/i],['read',/host/i],['post',/host/i]]) {
-  test('help diagnoses ' + op + ' without a host', {todo:'Q6 input validation'}, async () => {
+  test('help diagnoses ' + op + ' without a host', async () => {
     const fields = op === 'read' ? {ticket:'a'.repeat(24)} : {to:'ben',text:'help?'}
     await assert.rejects(world().help({op,group:'home',...fields}), reason)
   })
 }
 
-test('discovery excludes this computer from the list and scan', {todo:'Q7 self discovery'}, async () => {
+test('discovery excludes this computer from the list and scan', async () => {
   const w = world()
   w.state.hosts = [
     {id:'self',name:'Here',online:true,platform:'linux',isSelf:true},
@@ -147,7 +147,7 @@ async function scriptLimit() {
 }
 
 for (const source of ['script','page']) {
-  test(source + ' group limits use product wording in both languages', {todo:'Q8 example wording'}, async () => {
+  test(source + ' group limits use product wording in both languages', async () => {
     const pair = source === 'script' ? await scriptLimit() : messages.group_limit
     assert.equal(pair.length, 2)
     for (const line of pair) assert.match(line, /20/)
@@ -155,7 +155,7 @@ for (const source of ['script','page']) {
   })
 }
 
-test('cut English replies stay in English', {todo:'Q9 Chinese truncation marker'}, async () => {
+test('cut English replies stay in English', async () => {
   const w = world()
   await w.invite()
   await w.send('@ada hello')
@@ -230,7 +230,7 @@ for (const source of ['script','page']) {
   })
 }
 
-test('a roster rename updates members but leaves authors intact', {todo:'Q12 stale name'}, async () => {
+test('a roster rename updates members but leaves authors intact', async () => {
   const w = world()
   await w.invite()
   await w.send('@ada hello')
@@ -242,7 +242,7 @@ test('a roster rename updates members but leaves authors intact', {todo:'Q12 sta
   assert.equal(room.people[0].name, 'Ada Lovelace')
 })
 
-test('a successful sync clears the roster warning', {todo:'Q13 stale warning'}, async () => {
+test('a successful sync clears the roster warning', async () => {
   const w = world()
   await w.invite()
   w.state.bots = null
@@ -279,7 +279,7 @@ test('a quote-heavy handoff keeps the question and final rule', {todo:'Q15 clipp
 
 for (const handle of [undefined,null,42]) {
   const roster = [bots[0],{id:'bad',handle},bots[1]]
-  test('list_bots skips a handle of ' + handle + ' without losing valid Bots', {todo:'Q16 local roster'}, async () => {
+  test('list_bots skips a handle of ' + handle + ' without losing valid Bots', async () => {
     const w = world()
     w.state.bots = roster
     const page = await w.ui('open')
@@ -287,7 +287,7 @@ for (const handle of [undefined,null,42]) {
     assert.ok(!page.warning)
   })
 
-  test('cards skip a handle of ' + handle + ' without losing valid Bots', {todo:'Q16 remote roster'}, async () => {
+  test('cards skip a handle of ' + handle + ' without losing valid Bots', async () => {
     const {A,settle} = pair()
     await A.ui('scan')
     await settle()
