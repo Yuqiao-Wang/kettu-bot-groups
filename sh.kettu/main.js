@@ -47,6 +47,11 @@ const messages = {
   automatic: ['自动选择（按职责）','Auto-pick by role'],
   stop: ['停止本轮','Stop round'],
   stop_confirm: ['停止本轮及排队的消息？已转交的任务可能仍在运行。','Stop this round and queued messages? Submitted work may still run.'],
+  invalid_mode: ['请选择有效的答复方式。','Choose a valid reply mode.'],
+  mention_only: ['本群仅在点名时答复。这条消息已记录。','Message saved. This group replies only when mentioned.'],
+  only: ['仅点名时','Only when mentioned'],
+  mentionPrompt: ['输入 @ 点名成员，不点名只记录消息','Mention a member with @. Otherwise this message is saved without replies.'],
+  allPrompt: ['不点名时所有成员都会答复','Everyone replies unless you mention someone'],
   message: ['消息', 'Message'],
   placeholder: ['发消息；输入 @ 点名成员，不点名则自动选择', 'Message the group. Type @ to mention, or let the group pick'],
   quota: ['成员：{tags}。发给 Bot 会使用模型额度。', 'Members: {tags}. Sending to Bots uses model quota.'],
@@ -334,7 +339,7 @@ function memberState(b) {
 function viewRoom(r) {
   const directory = new Map(available().map(b => [b.key, b.avatar]))
   return {
-    id: r.id, title: r.title, seen:r.seen ?? r.seq, log: r.log, memory: r.memory, memoryAt: r.memoryAt ?? null,
+    id: r.id, title: r.title, seen:r.seen ?? r.seq, replyMode:r.replyMode || 'auto', log: r.log, memory: r.memory, memoryAt: r.memoryAt ?? null,
     people: r.people.map(b => ({
       ...b, canAsk: !!b.canAsk, state: memberState(b),
       avatar: directory.has(b.key) ? directory.get(b.key) : portableAvatar(b.avatar)
@@ -653,6 +658,10 @@ async function advance(r){
 async function begin(r){
   const q=r.pending.shift()
   if(!q)return
+  if (q.mode === 'silent') {
+    system(r,'mention_only')
+    return commit()
+  }
   const token=await uid()
   const a=r.active={token,seq:q.seq,ticket:q.ticket||'',ownerTag:q.from||'',question:q.text,queue:q.tags.map(tag=>({tag,depth:0})),sent:0,
     limit:Math.max(8,q.tags.length+4),phase:q.tags.length?'next':'routing',since:now()}
@@ -816,6 +825,8 @@ function messageInput(r, value) {
   const unknown = tags.find(tag => !member(r, tag))
   requireInput(!unknown, 'unknown_tag', {tag:unknown})
   requireInput(tags.length || !/(?:^|\s)[@＠]/.test(text), 'invalid_mention')
+  if (!tags.length && r.replyMode === 'all') return {text,tags:r.people.map(b => b.tag),mode:'all'}
+  if (!tags.length && r.replyMode === 'mention') return {text,tags,mode:'silent'}
   return { text, tags }
 }
 function cancel(r, e, why){
@@ -854,10 +865,12 @@ function removeMember(r,key) {
   r.people=r.people.filter(x=>x.key!==key)
   system(r, 'removed', {tag:b.tag})
 }
-async function newRoom(title) {
+async function newRoom(title,keys = []) {
   const name=cap(title,32);requireInput(name,'name_required')
   requireInput(db.rooms.length<20,'group_limit')
   const room=rec(await uid(),name)
+  requireInput(Array.isArray(keys),'refresh_members')
+  for (const key of keys) inviteMember(room,key)
   db.rooms.unshift(room)
   return room
 }
@@ -919,8 +932,11 @@ async function ui({view,message:m,frame}){
       r.seen = r.seq
     }
   }else if(m.type==='create'){
-    const room = await newRoom(m.title)
+    const room = await newRoom(m.title,m.keys)
     db.selected = room.id
+  }else if(m.type==='mode'){
+    requireInput(['auto','all','mention'].includes(m.mode),'invalid_mode')
+    r.replyMode = m.mode
   }else if(m.type==='rename'){
     requireInput(cap(m.title,32),'name_required');r.title=cap(m.title,32)
   }else if(m.type==='share'){
@@ -957,10 +973,11 @@ async function ui({view,message:m,frame}){
     requireInput(r.active?.token===m.token || !r.active,'stale_round')
     cancel(r,'stopped','群主已停止后续发言。')
   }else if(m.type==='send'){
-    const {text, tags} = messageInput(r, m.text)
+    const input = messageInput(r, m.text)
+    const {text} = input
     say(r,'我',text,'','owner')
     r.log[r.log.length-1].client=cap(m.client,80)
-    r.pending.push({text,tags,seq:r.seq,client:cap(m.client,80)})
+    r.pending.push({...input,seq:r.seq,client:cap(m.client,80)})
     await commit({accepted:m.client})
     if(!r.active)await begin(r)
     return
@@ -1127,10 +1144,10 @@ function composeView(r, locale, to) {
     scope:[groupTitle(r, locale)],
     fields:[{
       key:'text', type:'text', label:t(locale, 'message'), required:true, lines:5,
-      maxLength:1800, description, placeholder:t(locale, 'placeholder')
+      maxLength:1800, description, placeholder:t(locale,r.replyMode === 'mention' ? 'mentionPrompt' : r.replyMode === 'all' ? 'allPrompt' : 'placeholder')
     },{
       key:'to', type:'choice', label:t(locale,'target'), value:to || 'auto',
-      options:[{value:'auto',label:t(locale,'automatic')},{value:'all',label:t(locale,'all')},
+      options:[{value:'auto',label:t(locale,r.replyMode === 'mention' ? 'only' : r.replyMode === 'all' ? 'allPrompt' : 'automatic')},{value:'all',label:t(locale,'all')},
         ...r.people.map(b => ({value:nativeKey(b),label:cap('@'+b.tag+' · '+b.name,80)}))]
     }],
     submit:{id:'send', label:t(locale, 'send'), primary:true, disabled}

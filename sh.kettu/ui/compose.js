@@ -31,11 +31,13 @@ function roundStrip(ui) {
       'sm danger',{id:'stop',...ui.ops.attrs('stop')}))
 }
 
-function audience(result, menu) {
+function audience(result, menu, room) {
   if (result.error && editingMention(result.error, menu)) return span('aud', t('mentionMember'))
   if (result.error) return h('span',{class:'aud bad',role:'alert'},reason(result.error))
   const value = result.mode === 'all' ? t('everyone',{n:result.tags.length}) :
-    result.mode === 'mention' ? tagList(result.tags) : t('auto')
+    result.mode === 'mention' ? tagList(result.tags) :
+    room.replyMode === 'all' ? t('everyone',{n:room.people.length}) :
+    room.replyMode === 'mention' ? t('only') : t('auto')
   return span('aud',t('audience'),h('b',{},value))
 }
 
@@ -192,7 +194,8 @@ export function composer(ui) {
       suggestions(),
       h('textarea', {
         id:'input', value:text, rows:1, maxlength:1800, disabled, 'aria-label':t('message'),
-        placeholder:t(disabled ? 'no_members' : 'placeholder'), 'aria-controls':'suggest',
+        placeholder:t(disabled ? 'no_members' : room().replyMode === 'mention' ?
+          'mentionPrompt' : room().replyMode === 'all' ? 'allPrompt' : 'placeholder'), 'aria-controls':'suggest',
         oncompositionstart:e => {
           e.target.composing = true
           hide()
@@ -206,7 +209,7 @@ export function composer(ui) {
       }),
       h('div',{key:'bar',class:'bar'},
         button('mentionMember','at',openMenu,'icon',{id:'at',disabled}),
-        box('grow',audience(result,menu)),
+        box('grow',audience(result,menu,room())),
         text.length > 1500 ? span('count',text.length + '/1800') : span('hint',t('keys')),
         button('send','up',send,'primary',{id:'send',disabled:disabled || !text.trim() || !!result.error}))
     ]

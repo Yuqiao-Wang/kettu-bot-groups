@@ -870,3 +870,17 @@ dialog [aria-live] { overflow: auto; max-height: 25dvh; }
 
 .group.unread b { font-weight: 700; }
 .badge.unread { background: var(--primary-from); color: var(--primary-foreground); }
+.reply-mode {
+  margin: 1rem 0 0; padding: .25rem; min-width: 0; display: flex; flex-wrap: wrap;
+  border: 1px solid var(--border-subtle); border-radius: var(--r-ctl);
+}
+.reply-mode legend { font-size: var(--fs-sm); color: var(--text-secondary); }
+.reply-mode button { flex: auto; padding: .45rem; font-size: var(--fs-sm); }
+.reply-mode button:hover { background: var(--bg-hover); }
+.reply-mode [aria-pressed=true], .pick-check[aria-checked=true] {
+  background: var(--primary-from); color: var(--primary-foreground);
+}
+.pick-check {
+  flex: none; height: 1.6rem; width: 1.6rem; display: grid; place-items: center;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-lg);
+}

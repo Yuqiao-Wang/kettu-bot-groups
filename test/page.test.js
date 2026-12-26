@@ -434,3 +434,16 @@ for (const type of ['clear','delete']) {
     assert.deepEqual(sent,[{type,room:'home',confirmed:true}])
   })
 }
+
+test('new group suggests selected names until the user edits the title', ctx => {
+  const {ui,dialog,sent} = page(ctx,'create')
+  ui.data.bots.push(ben)
+  ui.data.hosts.push({id:'peer',name:'Laptop',online:true})
+  click(button(dialog(),'Ada'))
+  assert.equal(id(dialog(),'newName').attrs.value,'Ada')
+  input(id(dialog(),'newName'),'My title')
+  click(button(dialog(),'Benjamin'))
+  assert.equal(id(dialog(),'newName').attrs.value,'My title')
+  click(button(dialog(),'新建'))
+  assert.deepEqual(sent,[{type:'create',title:'My title',room:'home',keys:['a','b']}])
+})

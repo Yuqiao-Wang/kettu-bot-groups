@@ -12,6 +12,16 @@ function hostLabel(host, hosts) {
 function invite(ui, run) {
   const {data, dialog, ops} = ui
   const search = dialog.query.trim().toLowerCase()
+  const creating = dialog.type === 'create'
+  function choose(bot) {
+    const selected = dialog.selected
+    if (selected.has(bot.key)) selected.delete(bot.key)
+    else selected.set(bot.key,bot.name)
+    if (!dialog.edited) {
+      dialog.name = [...selected.values()].join(' · ').slice(0,32).replace(/[\uD800-\uDBFF]$/, '')
+    }
+    ui.draw()
+  }
   const existing = new Set(data.room.people.map(b => b.key))
   const groups = []
   for (const host of [{id:'local',name:t('local')},...data.hosts]) {
@@ -30,6 +40,10 @@ function invite(ui, run) {
         botAvatar(b,24),
         box('grow',h('b',{class:'clip'},b.name),
           h('small',{},'@' + b.handle + (b.role ? ' · ' + b.role : ''))),
+        creating ? h('button',{class:'pick-check',role:'checkbox','aria-label':b.name,
+          'aria-checked':String(dialog.selected.has(b.key)),onclick:() => choose(b),
+          disabled:ops.attrs('dialog').disabled || (!dialog.selected.has(b.key) && dialog.selected.size >= 32)
+        },dialog.selected.has(b.key) && icon('check',15)) :
         existing.has(b.key) ? span('badge',t('inGroup')) :
           button('add','plus',() => run({type:'invite',key:b.key},'added'),'primary sm',
             {...ops.attrs('dialog',b.key),'aria-label':t('add') + ' ' + b.name})))))
@@ -110,14 +124,20 @@ export function dialogContent(ui) {
   let footer = [button('done',null,closeDialog,'primary')]
   const cancel = button('cancel',null,closeDialog)
   if (type === 'create') {
-    const create = () => run({type:'create',title:dialog.name},'',true)
+    dialog.selected ||= new Map()
+    const create = () => run({type:'create',title:dialog.name,
+      ...(dialog.selected.size && {keys:[...dialog.selected.keys()]})},'',true)
     body = [
       h('label',{for:'newName'},t('groupName')),
       h('input',{id:'newName',class:'field',maxlength:32,value:dialog.name,placeholder:t('groupName'),
-        oninput:e => { dialog.name = e.target.value },
-        onkeydown:e => { if (e.key === 'Enter' && !e.isComposing) create() }})
+        oninput:e => { dialog.name = e.target.value; dialog.edited = !!dialog.name.trim(); ui.draw() },
+        onkeydown:e => { if (e.key === 'Enter' && !e.isComposing && dialog.name.trim()) create() }}),
+      h('label',{for:'search'},t('pickMembers')), ...invite(ui,run)
     ]
-    footer = [cancel,button('createButton',null,create,'primary',ops.attrs('dialog'))]
+    footer = [button('scan','reload',() => run({type:'scan'}),'line',ops.attrs('dialog','scan')),
+      span('grow'),cancel,button('createButton',null,create,'primary',{
+        ...ops.attrs('dialog'),disabled:ops.attrs('dialog').disabled || !dialog.name.trim()
+      })]
   } else if (type === 'clear' || type === 'delete') {
     body = h('p',{class:'note'},t(type+'Hint',{name:title(data.room)}) + ' ' + t('late'))
     footer = [cancel,button(type,'trash',() => run({type,confirmed:true},'',true),

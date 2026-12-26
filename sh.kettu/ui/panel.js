@@ -82,6 +82,13 @@ function members(ui, draft) {
       button('rename',null,rename,'line',{id:'rename', ...ops.attrs('rename'),
         disabled:ops.attrs('rename').disabled || (draft.title ?? title(room)).trim() === title(room)})),
     ops.notice('rename'),
+    h('fieldset',{class:'reply-mode'},
+      h('legend',{},t('replyMode')),
+      ['auto','all','mention'].map(mode => h('button',{
+        key:mode,'aria-pressed':String(mode === (room.replyMode || 'auto')),
+        ...ops.attrs('mode',mode),onclick:() => ops.run('mode',[{type:'mode',mode}],'')
+      },t(mode === 'mention' ? 'only' : mode)))),
+    ops.notice('mode'),
     box('sep'),
     box('rowline wrap', ...['clear','delete'].map(type => {
       const last = type === 'delete' && ui.data.groups.length === 1
