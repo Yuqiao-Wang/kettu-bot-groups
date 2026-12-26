@@ -205,13 +205,24 @@ function card(b,host,label) {
   return {key:idOf(host,b.id),id:b.id,host,label,handle:b.handle.toLowerCase(),
     avatar:portableAvatar(b.avatar),name:cap(b.name,48)||b.handle,role:cap(host===SELF?b.description:b.role,140)}
 }
-async function refreshLocal(){
-  rosterKnown = false
+async function readLocal(){
   const {bots}=await tool('list_bots',{})
   if(!Array.isArray(bots))throw problem('invalid_roster')
-  roster=bots.filter(b=>!b.paused && !b.collab?.private && !b.external && !b.service &&
+  return bots.filter(b=>!b.paused && !b.collab?.private && !b.external && !b.service &&
     b.takesJobs===undefined && b.status!=='paused').map(b=>card(b,SELF,'本机')).filter(Boolean)
+}
+async function refreshLocal(){
+  rosterKnown = false
+  roster = await readLocal()
   rosterKnown = true
+}
+async function syncLocal() {
+  // Read into a temporary list so a failed background check cannot change availability.
+  const next = await readLocal()
+  if (rosterKnown && JSON.stringify(next) === JSON.stringify(roster)) return
+  roster = next
+  rosterKnown = true
+  await publish({sync:true})
 }
 async function refreshHosts(){
   try{
@@ -416,10 +427,9 @@ function promptFor(r,a,b,j){
     ].join('\n').slice(0,11900),contextSummary:memory(r,a.question+' '+(j.ask||''))
   }
 }
-async function startWork(id,body){
-  await refreshLocal()
-  if(!localBot(id))throw problem('unavailable')
-  const x=await tool('handoff_to_bot',{bot:id,title:'群聊 · 公开发言',mode:'read-only',text:body.text,contextSummary:body.contextSummary})
+async function startWork(bot,body){
+  if(!bot)throw problem('unavailable')
+  const x=await tool('handoff_to_bot',{bot:bot.id,title:'群聊 · 公开发言',mode:'read-only',text:body.text,contextSummary:body.contextSummary})
   if(!x.requestId)throw problem('missing_request')
   return x.requestId
 }
@@ -511,8 +521,10 @@ async function advance(r){
     await notifyViews().catch(() => {})
     const body=promptFor(r,a,b,j)
     try {
-      if(b.host===SELF)j.request=await startWork(b.id,body)
-      else await sendPeer(b.host,{op:'ask',key:j.key,id:b.id,body})
+      if (b.host === SELF) {
+        await refreshLocal()
+        j.request = await startWork(localBot(b.id),body)
+      } else await sendPeer(b.host,{op:'ask',key:j.key,id:b.id,body})
       a.phase='waiting';a.state='working';r.note='@'+j.tag+' 正在输入…'
     }catch(e){failed(r, e)}
     return commit()
@@ -565,22 +577,58 @@ function allowed(h,id){return db.shared.some(x=>x.host===h&&x.id===id)}
 function sendPeer(hostId,payload){
   return kettu.call('remote.stream.send',{hostId,channel:CHANNEL,payload})
 }
+// Explicit null switches an animal to the image fallback. Missing or invalid
+// descriptors from older peers must not erase a previously verified avatar.
+function peerAvatar(value) {
+  return value === null ? null : portableAvatar(value) ?? undefined
+}
+function updatePeerAvatar(key, avatar) {
+  if (avatar === undefined) return false
+  let changed = false
+  for (const room of db.rooms) {
+    const bot = room.people.find(b => b.key === key)
+    if (!bot || JSON.stringify(bot.avatar ?? null) === JSON.stringify(avatar)) continue
+    bot.avatar = avatar
+    changed = true
+  }
+  return changed
+}
+function storedAvatar(key) {
+  for (const room of db.rooms) {
+    const bot = room.people.find(b => b.key === key)
+    if (bot?.avatar) return portableAvatar(bot.avatar)
+  }
+  return null
+}
 async function remote(from,p){
   if(!p||typeof p!=='object'||!from||from===SELF)return
   if(p.op==='list'){
     if(!validKey(p.key))return
     let bots=[]
     if(db.shared.some(x=>x.host===from)){
-      await refreshLocal()
-      bots=roster.filter(b=>allowed(from,b.id)).map(({id,name,role,handle,avatar})=>({id,name,role,handle,avatar}))
+      // Peer lookups must not advance the local room's roster snapshot.
+      const local = await readLocal()
+      bots = local.filter(b => allowed(from,b.id))
+        .map(({id,name,role,handle,avatar}) => ({id,name,role,handle,avatar}))
     }
     return sendPeer(from,{op:'cards',key:p.key,bots})
   }
   if(p.op==='cards'){
     const h=hosts.find(x=>x.id===from)
     if(!h||!scan||scan!==p.key||!Array.isArray(p.bots))return
+    const bots = []
+    let changed = false
+    for (const entry of p.bots.slice(0,150)) {
+      const bot = card(entry,from,h.name)
+      if (!bot) continue
+      const avatar = peerAvatar(entry.avatar)
+      if (avatar === undefined) bot.avatar = storedAvatar(bot.key)
+      else if (updatePeerAvatar(bot.key,avatar)) changed = true
+      bots.push(bot)
+    }
     peers=peers.filter(x=>x.id!==from)
-    peers.push({id:from,bots:p.bots.slice(0,150).map(b=>card(b,from,h.name)).filter(Boolean)})
+    peers.push({id:from,bots})
+    if (changed) await persist()
     return publish()
   }
   if(!validKey(p.key))return
@@ -593,9 +641,18 @@ async function remote(from,p){
   if(p.op==='answer'){
     const r=db.rooms.find(g=>g.active?.phase==='waiting' && g.active.job.key===p.key && member(g,g.active.job.tag)?.host===from)
     if(!r)return
+    const bot = member(r,r.active.job.tag)
+    const avatar = peerAvatar(p.avatar)
+    const changed = updatePeerAvatar(bot.key,avatar)
+    const cached = peers.find(peer => peer.id === from)?.bots.find(b => b.key === bot.key)
+    if (cached && avatar !== undefined) cached.avatar = avatar
     const note=r.note
     received(r,p)
     if(note!==r.note||r.active?.phase!=='waiting')await commit()
+    else if (changed) {
+      await persist()
+      await publish({sync:true})
+    }
     return
   }
   if(!['ask','poll'].includes(p.op))return
@@ -606,17 +663,28 @@ async function remote(from,p){
     job={from,key:p.key,id:p.id,until:now()+1200000}
     db.jobs.push(job)
     await persist()
+    let bot
     try {
-      job.request=await startWork(job.id,{text:cap(p.body.text,12000),contextSummary:cap(p.body.contextSummary,4000)})
+      bot = (await readLocal()).find(b => b.id === job.id)
+      job.request = await startWork(bot,{
+        text:cap(p.body.text,12000), contextSummary:cap(p.body.contextSummary,4000)
+      })
     }catch{return answer({status:'error'})}
     await persist()
-    return answer({status:'running'})
+    return answer({status:'running',avatar:bot.avatar})
   }
   if(!job?.request||!allowed(from,job.id))return answer({status:'error'})
 
   let data
   try{ data=await result(job.id,job.request) }catch{data={status:'error'}}
 
+  if (data.status === 'delivered') {
+    // Read once more at delivery in case the Bot changed during the turn.
+    try {
+      const bot = (await readLocal()).find(b => b.id === job.id)
+      if (bot) data.avatar = bot.avatar
+    } catch { /* The answer is still valid without this optional field. */ }
+  }
   return answer(data)
 }
 kettu.on('remote.message',({channel,fromHostId,payload})=>{
@@ -733,14 +801,19 @@ async function ui({view,message:m,frame}){
   }else return
   await commit({done:m.type})
 }
-kettu.on('ui.message', event => enqueue(async () => {
-  try {
-    await ui(event)
-  } catch (e) {
-    if (!db || !byId(db.selected)) throw e
-    await publish({error:pageError(event.message, e)}, event.frame)
+kettu.on('ui.message', event => {
+  if (event.view === 'room' && event.message?.type === 'sync') {
+    return enqueue(syncLocal).catch(() => {})
   }
-}).catch(e => kettu.call('ui.postMessage', {error:pageError(event.message, e)}, {frame:event.frame})))
+  return enqueue(async () => {
+    try {
+      await ui(event)
+    } catch (e) {
+      if (!db || !byId(db.selected)) throw e
+      await publish({error:pageError(event.message, e)}, event.frame)
+    }
+  }).catch(e => kettu.call('ui.postMessage', {error:pageError(event.message, e)}, {frame:event.frame}))
+})
 
 function pageError(message, e) {
   const error = e.problem || {code:'unexpected', a:{}}

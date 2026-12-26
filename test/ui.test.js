@@ -1,3 +1,4 @@
+import { watchRoster } from '../sh.kettu/ui/roster-sync.js'
 import { dialogContent } from '../sh.kettu/ui/dialogs.js'
 import { outbox, prose, transcript } from '../sh.kettu/ui/chat.js'
 import { operations } from '../sh.kettu/ui/actions.js'
@@ -257,4 +258,51 @@ test('the narrow composer reserves space for two full lines plus padding', () =>
   assert.ok(height && padding)
   assert.ok(Number(height[1]) >= 2)
   assert.ok(Number(height[2]) >= 2 * Number(padding[1]))
+})
+
+test('visible pages poll every ten seconds and coalesce focus and visibility for two seconds', ctx => {
+  ctx.mock.timers.enable({apis:['setInterval']})
+  let now = 0
+  ctx.mock.method(performance,'now', () => now)
+  const page = Object.assign(new EventTarget(), {hidden:false})
+  const window = new EventTarget()
+  const checks = []
+  function advance(ms) { now += ms; ctx.mock.timers.tick(ms) }
+  function visibility(hidden) {
+    page.hidden = hidden
+    page.dispatchEvent(new Event('visibilitychange'))
+  }
+  const focus = () => window.dispatchEvent(new Event('focus'))
+  watchRoster(page, window, () => checks.push(now))
+  advance(9999)
+  assert.deepEqual(checks,[])
+  advance(1)
+  advance(10000)
+  assert.deepEqual(checks,[10000,20000])
+  visibility(true)
+  advance(20000)
+  focus()
+  assert.equal(checks.length,2)
+  visibility(false)
+  focus()
+  advance(1999)
+  focus()
+  assert.deepEqual(checks,[10000,20000,40000])
+  advance(1)
+  focus()
+  advance(8000)
+  assert.deepEqual(checks,[10000,20000,40000,42000,50000])
+})
+
+test('silent roster pushes cannot acknowledge a manual refresh or scan', ctx => {
+  fakePage(ctx)
+  const room = {id:'home'}
+  const ops = operations({data:{room},draw() {}})
+  for (const type of ['open','scan']) {
+    ops.run('refresh',[{type}])
+    assert.equal(ops.receive({room,sync:true,warning:{code:'hosts_unavailable'}}),false)
+    assert.equal(ops.attrs('refresh').disabled,true)
+    assert.equal(ops.receive({room}),true)
+    assert.equal(ops.attrs('refresh').disabled,false)
+  }
 })

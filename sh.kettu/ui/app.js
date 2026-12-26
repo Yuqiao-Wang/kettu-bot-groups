@@ -1,3 +1,4 @@
+import { watchRoster } from './roster-sync.js'
 import { applyAvatarPalette } from './avatar-palette.js'
 import { botAvatar } from './bot-avatar.js'
 import { turnDots } from './turn-dots.js'
@@ -270,3 +271,4 @@ kettu.onLocale(locale => {
 })
 kettu.onMessage(receive)
 connect()
+watchRoster(document, window, () => kettu.postMessage({type:'sync'}))

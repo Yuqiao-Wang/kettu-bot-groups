@@ -785,3 +785,159 @@ test('shared cards filter files both ways and accept peers without avatars', asy
   for (const b of peers) await w.ui('invite',{key:b.key})
   assert.deepEqual(w.last().room.people.map(b => b.avatar), [null,avatar,null])
 })
+
+test('sync publishes only changed local cards without affecting a turn, warnings or storage', async ctx => {
+  let hostReads = 0
+  const w = world({remoteHosts() { hostReads++; throw Error('offline') }})
+  await w.invite()
+  const before = await w.send('@ada hello')
+  const {plugin,state} = w
+  const writes = ctx.mock.method(plugin.storage,'set')
+  const count = plugin.posted.length
+  const refreshes = plugin.refreshes.length
+  await w.ui('sync')
+  assert.equal(plugin.posted.length,count)
+  const avatar = {kind:'preset',preset:'lion',palette:'amber'}
+  state.bots = [{...bots[0],avatar},...bots.slice(1)]
+  const msg = await w.ui('sync')
+  assert.equal(msg.sync,true)
+  assert.ok(!Object.hasOwn(msg,'done'))
+  assert.deepEqual(msg.warning,{code:'hosts_unavailable',a:{}})
+  assert.deepEqual(msg.room.people[0].avatar,avatar)
+  assert.deepEqual(msg.bots[0].avatar,avatar)
+  assert.deepEqual(msg.round,before.round)
+  assert.deepEqual(msg.room.log,before.room.log)
+  await w.ui('sync')
+  assert.equal(plugin.posted.length,count+1)
+  assert.equal(hostReads,1)
+  assert.equal(writes.mock.callCount(),0)
+  assert.equal(plugin.refreshes.length,refreshes)
+  assert.equal(state.handoffs.length,1)
+  state.status = 'delivered'
+  state.reply = 'work complete'
+  await w.wake()
+  assert.equal(w.last().room.log.at(-1).text,'work complete')
+})
+
+test('a failed sync is silent and retains the known roster until a successful read', async () => {
+  let fail = false
+  const w = world({toolsCall({name}) {
+    assert.equal(name,'list_bots')
+    if (fail) throw Error('temporary failure')
+    return {text:'',data:{bots}}
+  }})
+  await w.invite()
+  const count = w.plugin.posted.length
+  fail = true
+  await w.ui('sync')
+  assert.equal(w.plugin.posted.length,count)
+  const msg = await w.ui('rename',{title:'New'})
+  assert.equal(msg.room.people[0].state,'ok')
+  assert.equal(msg.bots.length,bots.length)
+  assert.ok(!msg.warning && !msg.error)
+  fail = false
+  await w.ui('sync')
+  assert.equal(w.plugin.posted.length,count+1)
+})
+
+const receivePeer = (w,payload,fromHostId='peer') => w.plugin.emit('remote.message',{
+  channel:'botgroups-v3',fromHostId,payload
+})
+
+test('peer cards and verified answers update all saved memberships and the live directory', async () => {
+  const w = world()
+  w.state.bots = []
+  w.state.hosts = [{id:'peer',name:'Laptop',platform:'linux',online:true}]
+  const fox = {kind:'preset',preset:'fox',palette:'fox'}
+  const lion = {kind:'preset',preset:'lion',palette:'amber'}
+  const letters = {kind:'monogram',text:'AX',palette:'sage'}
+  const bad = {...fox,preset:'__proto__',file:'secret'}
+  async function scan(avatar) {
+    await w.ui('scan')
+    const {key} = w.plugin.remoteSent.at(-1).payload
+    await receivePeer(w,{op:'cards',key,bots:[{...bots[0],avatar}]})
+  }
+  await scan(fox)
+  const key = w.last().bots[0].key
+  await w.ui('invite',{key})
+  const other = (await w.ui('create',{title:'Two'})).room.id
+  await w.ui('invite',{key,room:other})
+  await w.ui('pick',{id:'home'})
+  function verify(avatar) {
+    assert.deepEqual(w.last().room.people[0].avatar,avatar)
+    assert.deepEqual(w.last().bots[0].avatar,avatar)
+    for (const id of ['home',other]) {
+      assert.deepEqual(w.plugin.storage.get('groups-v3-'+id).people[0].avatar,avatar)
+    }
+  }
+  await scan({...lion,file:'secret'})
+  verify(lion)
+  await scan(bad)
+  verify(lion)
+  await scan()
+  verify(lion)
+  await w.send('@ada hello')
+  const ask = w.plugin.remoteSent.at(-1).payload
+  assert.equal(ask.op,'ask')
+  const answer = {op:'answer',key:ask.key,status:'running'}
+  await receivePeer(w,{...answer,avatar:letters},'stranger')
+  await receivePeer(w,{...answer,avatar:bad})
+  verify(lion)
+  await receivePeer(w,{...answer,avatar:letters})
+  verify(letters)
+  await receivePeer(w,{...answer,status:'delivered',text:'legacy'})
+  verify(letters)
+  assert.equal(w.last().room.log.at(-1).text,'legacy')
+  await w.send('@ada again','second')
+  const second = w.plugin.remoteSent.at(-1).payload
+  await receivePeer(w,{op:'answer',key:second.key,status:'delivered',text:'ok',avatar:{...fox,preset:'architect'}})
+  verify(fox)
+  await scan(null)
+  verify(null)
+})
+
+test('outgoing answers validate the current shared avatar and survive roster failures', async () => {
+  const w = world()
+  w.state.hosts = [{id:'peer',name:'Laptop',platform:'linux',online:true}]
+  const fox = {kind:'preset',preset:'fox',palette:'fox'}
+  const letters = {kind:'monogram',text:'AX',palette:'sage'}
+  w.state.bots = [{...bots[0],avatar:fox}]
+  await w.ui('open')
+  await w.ui('share',{host:'peer',id:'a',on:true})
+  const key = 'a'.repeat(24)
+  const reply = () => w.plugin.remoteSent.at(-1).payload
+  await receivePeer(w,{op:'ask',key,id:'a',body:{text:'hi'}})
+  assert.deepEqual(reply(),{op:'answer',key,status:'running',avatar:fox})
+  w.state.status = 'delivered'
+  w.state.reply = 'ok'
+  w.state.bots = [{...bots[0],avatar:{...letters,file:'secret'}}]
+  await receivePeer(w,{op:'poll',key})
+  assert.deepEqual(reply(),{op:'answer',key,status:'delivered',text:'ok',avatar:letters})
+  w.state.bots = [{...bots[0],avatar:{kind:'image',file:'secret'}}]
+  await receivePeer(w,{op:'poll',key})
+  assert.equal(reply().avatar,null)
+  w.state.bots = null
+  await receivePeer(w,{op:'poll',key})
+  assert.deepEqual(reply(),{op:'answer',key,status:'delivered',text:'ok'})
+  await receivePeer(w,{op:'poll',key},'stranger')
+  assert.deepEqual(reply(),{op:'answer',key,status:'error'})
+})
+
+test('serving a peer does not consume a local avatar change before the page syncs', async () => {
+  const w = world()
+  w.state.hosts = [{id:'peer',name:'Laptop',platform:'linux',online:true}]
+  await w.invite(1)
+  await w.ui('share',{host:'peer',id:'a',on:true})
+  const key = 'c'.repeat(24)
+  for (const [op,preset] of [['list','rabbit'],['ask','bear']]) {
+    const avatar = {kind:'preset',preset,palette:'plum'}
+    w.state.bots = [{...bots[0],avatar},...bots.slice(1)]
+    const count = w.plugin.posted.length
+    await receivePeer(w,{op,key,id:'a',body:{text:'hi'}})
+    const peer = w.plugin.remoteSent.at(-1).payload
+    assert.deepEqual(op === 'list' ? peer.bots[0].avatar : peer.avatar,avatar)
+    const page = await w.ui('sync')
+    assert.equal(w.plugin.posted.length,count+1,op)
+    assert.deepEqual(page.room.people[0].avatar,avatar)
+  }
+})

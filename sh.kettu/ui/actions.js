@@ -49,7 +49,7 @@ export function operations(ui) {
   }
 
   function receive(msg) {
-    if (!job || msg.accepted || msg.error?.client != null) return false
+    if (!job || msg.sync || msg.accepted || msg.error?.client != null) return false
     const {type, id} = job.command
     const refresh = type === 'open' || type === 'scan'
     const matches = type === 'pick' ? msg.room?.id === id :
