@@ -1,5 +1,6 @@
 // Each key has a Chinese and an English template. Keep script codes in sync.
 export const messages = {
+  invalid_avatar: ['请选择有效头像。','Choose a valid avatar.'],
   confirm_required: ['请先确认操作。','Confirm this action first.'],
   last_group: ['至少保留一个群聊。','Keep at least one group.'],
   unread: ['{n} 条未读','{n} unread'],

@@ -17,6 +17,7 @@ const available=()=>roster.concat(peers.flatMap(p=>p.bots))
 const validKey=s=>typeof s==='string' && /^[a-f0-9]{24}$/i.test(s)
 // Each entry pairs Chinese and English. Only values supplied by the caller are interpolated.
 const messages = {
+  invalid_avatar: ['请选择有效头像。','Choose a valid avatar.'],
   confirm_required: ['请先确认操作。','Confirm this action first.'],
   last_group: ['至少保留一个群聊。','Keep at least one group.'],
   unread: ['{n} 条未读','{n} unread'],
@@ -264,6 +265,33 @@ function portableAvatar(value) {
   }
   return null
 }
+// Only the custom page may supply a thumbnail. Keep it out of Bot cards,
+// prompts and peer traffic. 20 group tiles plus 32 member tiles fit in one message.
+function roomAvatar(value) {
+  if (value?.kind !== 'photo') {
+    const tile = portableAvatar(value)
+    return tile?.kind === 'monogram' && /[\u0000-\u001f\u007f\ud800-\udfff]/u.test(tile.text) ? null : tile
+  }
+  const {src} = value
+  if (typeof src !== 'string' || src.length > 6000 || src.length < 55) return null
+  if (!/^data:image\/(?:webp;base64,UklGR[A-Za-z0-9+/]{6}XRUJQ|jpeg;base64,\/9j\/)[A-Za-z0-9+/]+={0,2}$/.test(src)) return null
+  return (src.length - 23) % 4 === 0 ? {kind:'photo',src} : null
+}
+function editAvatar(r,m) {
+  const avatar = roomAvatar(m.avatar)
+  requireInput(m.avatar === null || avatar,'invalid_avatar')
+  if (m.target === 'group') {
+    requireInput(m.key === undefined,'invalid_avatar')
+    if (avatar) r.avatar = avatar
+    else delete r.avatar
+  } else {
+    requireInput(m.target === 'member','invalid_avatar')
+    const b = r.people.find(bot => bot.key === m.key)
+    requireInput(b,'missing_member')
+    if (avatar) b.customAvatar = avatar
+    else delete b.customAvatar
+  }
+}
 function card(b,host,label) {
   if(!b||!cap(b.id,160)||typeof b.handle !== 'string'||!/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(b.handle))return null
   return {key:idOf(host,b.id),id:b.id,host,label,handle:b.handle.toLowerCase(),
@@ -351,11 +379,13 @@ function memberState(b) {
 function viewRoom(r) {
   const directory = new Map(available().map(b => [b.key, b.avatar]))
   return {
-    id: r.id, title: r.title, seen:r.seen ?? r.seq, replyMode:r.replyMode || 'auto', log: r.log, memory: r.memory, memoryAt: r.memoryAt ?? null,
-    people: r.people.map(b => ({
-      ...b, canAsk: !!b.canAsk, state: memberState(b),
-      avatar: directory.has(b.key) ? directory.get(b.key) : portableAvatar(b.avatar)
-    })),
+    id: r.id, title: r.title, avatar:roomAvatar(r.avatar), seen:r.seen ?? r.seq, replyMode:r.replyMode || 'auto', log: r.log, memory: r.memory, memoryAt: r.memoryAt ?? null,
+    people: r.people.map(({customAvatar,...b}) => {
+      const custom = roomAvatar(customAvatar)
+      const original = directory.has(b.key) ? directory.get(b.key) : portableAvatar(b.avatar)
+      return {...b, canAsk:!!b.canAsk, state:memberState(b), avatar:custom || original,
+        ...(custom && {customized:true, originalAvatar:original})}
+    }),
     pending: r.pending.map(q => q.seq),
     live: r.active?.token || '', note: r.note, waiting: r.pending.length, seq: r.seq
   }
@@ -398,7 +428,7 @@ function groupSummary(r) {
   const m = lastMessage(r)
   const current = viewRound(r)?.current
   return {
-    id: r.id, title: r.title, unread:unread(r), n: r.people.length, live: !!r.active,
+    id: r.id, title: r.title, avatar:roomAvatar(r.avatar), unread:unread(r), n: r.people.length, live: !!r.active,
     needs: current?.state === 'needs', current: current?.tag || null,
     last: m && { tag: m.tag, kind: m.kind, text: m.text, at: m.at }
   }
@@ -1033,6 +1063,8 @@ async function ui({view,message:m,frame}){
   }else if(m.type==='create'){
     const room = await newRoom(m.title,m.keys)
     db.selected = room.id
+  }else if(m.type==='avatar'){
+    editAvatar(r,m)
   }else if(m.type==='mode'){
     requireInput(['auto','all','mention'].includes(m.mode),'invalid_mode')
     r.replyMode = m.mode
