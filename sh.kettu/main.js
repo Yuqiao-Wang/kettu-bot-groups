@@ -59,7 +59,7 @@ const messages = {
   no_match: ['没有找到合适的成员。请用 @ 点名，或补充成员的职责。', "No member fits. Mention one with @, or add to the members' roles."],
   stopped: ['你停止了这一轮。', 'You stopped this round.'],
   members_changed: ['成员已变更，本轮已停止。', 'Membership changed. This round stopped.'],
-  help_disabled: ['已取消主动求助权限，本轮已停止。', 'Permission to ask the group was revoked. This round stopped.'],
+  help_disabled: ['已撤销该成员的权限，相关求助已停止。', 'Permission revoked. Requests from this member were stopped.'],
   late: ['已经交给 Bot 的任务可能还在运行，迟到的回复不会进群。', ' Work already handed to a Bot may keep running. Late replies stay out of the group.'],
   unfinished: ['@{tag} 没有完成：{reason}', '@{tag} did not finish: {reason}'],
   not_forwarded: ['求助没有转交。成员不在群内、已在求助链中或已到轮次上限。', 'The request was not forwarded. The member is absent, already in the chain, or the round reached its limit.'],
@@ -415,7 +415,8 @@ function route(r){
     .then(v=>finish(v?.json?.tags,false),()=>finish([],true)).catch(()=>{})
 }
 function promptFor(r,a,b,j){
-  const ask=j.back?'你刚才求助的成员已经回答。结合回复完成原问题，不再转问。':
+  const ask=j.back?(j.answerBy ? '你刚才求助的成员已经回答。结合回复完成原问题，不再转问。' :
+    '你刚才求助的成员未能回答。请根据已有信息完成原问题，说明不确定之处，不再转问。'):
     j.from?'@'+j.from+' 向你求助，请优先回答这项具体问题：'+j.ask:'请从自己的职责出发回答群主的问题。'
   return {
     text:[
@@ -434,7 +435,14 @@ async function startWork(bot,body){
   return x.requestId
 }
 async function result(id,requestId){
-  const x=await tool('read_bot_work',{botId:id,requestId,reply_limit:3100})
+  let x
+  try {
+    x = await tool('read_bot_work',{botId:id,requestId,reply_limit:3100})
+  } catch (error) {
+    // Transport failures can be retried with the same request until the round deadline.
+    if (error.problem) throw error
+    return {status:'retry'}
+  }
   if(x.request?.id!==requestId || (x.request.botId && x.request.botId!==id))throw problem('wrong_request')
   const status=x.request.status
   if(status==='delivered') {
@@ -461,6 +469,7 @@ function failed(r, error) {
 function received(r,data){
   const a=r.active,j=a.job,b=member(r,j.tag)
   if(!b)return failed(r, problem('left'))
+  if (data.status === 'retry') return
   if(data.status!=='delivered') {
     if(data.status==='error')return failed(r, problem('remote'))
     const states = {waiting_user:'needs', waiting_host:'host', queued:'queued'}
@@ -495,6 +504,21 @@ function received(r,data){
   if(!a.queue.length)end(r,'本轮已完成')
   else r.note='下一位 · @'+a.queue[0].tag
 }
+async function contactPeer(r, bot, job, submit) {
+  // Repeat an uncertain submission only with its original key. The receiver deduplicates it.
+  const payload = submit ? {op:'ask', key:job.key, id:bot.id, body:promptFor(r,r.active,bot,job)}
+    : {op:'poll', key:job.key}
+  try {
+    await sendPeer(bot.host, payload)
+    if (submit) {
+      delete job.retrySubmit
+      received(r, {status:'running'})
+    }
+  } catch {
+    if (submit) job.retrySubmit = true
+    received(r, {status:'waiting_host'})
+  }
+}
 async function advance(r){
   const a=r.active
   if(!a)return
@@ -519,14 +543,14 @@ async function advance(r){
     await persist()
     // Failure to draw a transient status must not interrupt a persisted handoff.
     await notifyViews().catch(() => {})
-    const body=promptFor(r,a,b,j)
-    try {
-      if (b.host === SELF) {
+    a.phase = 'waiting'
+    if (b.host === SELF) {
+      try {
         await refreshLocal()
-        j.request = await startWork(localBot(b.id),body)
-      } else await sendPeer(b.host,{op:'ask',key:j.key,id:b.id,body})
-      a.phase='waiting';a.state='working';r.note='@'+j.tag+' 正在输入…'
-    }catch(e){failed(r, e)}
+        j.request = await startWork(localBot(b.id), promptFor(r,a,b,j))
+        received(r, {status:'running'})
+      } catch (e) { failed(r, e) }
+    } else await contactPeer(r,b,j,true)
     return commit()
   }
   if(a.phase==='waiting'){
@@ -538,7 +562,7 @@ async function advance(r){
     const prev=r.note
     try {
       if(b.host===SELF)received(r,await result(b.id,j.request))
-      else await sendPeer(b.host,{op:'poll',key:j.key})
+      else await contactPeer(r,b,j,j.retrySubmit)
     }catch(e){failed(r, e)}
     if(r.note!==prev||r.active?.phase!=='waiting')await commit()
   }
@@ -647,6 +671,7 @@ async function remote(from,p){
     const cached = peers.find(peer => peer.id === from)?.bots.find(b => b.key === bot.key)
     if (cached && avatar !== undefined) cached.avatar = avatar
     const note=r.note
+    delete r.active.job.retrySubmit
     received(r,p)
     if(note!==r.note||r.active?.phase!=='waiting')await commit()
     else if (changed) {
@@ -779,7 +804,14 @@ async function ui({view,message:m,frame}){
     const b=r.people.find(x=>x.key===m.key)
     requireInput(b,'missing_member')
     b.canAsk=m.on===true
-    if(!b.canAsk&&(r.active?.ownerTag===b.tag||r.pending.some(q=>q.from===b.tag)))cancel(r,'help_disabled','已取消主动求助权限。')
+    if (!b.canAsk) {
+      const queued = r.pending.some(q => q.from === b.tag)
+      r.pending = r.pending.filter(q => q.from !== b.tag)
+      if (r.active?.ownerTag === b.tag || (!r.active && queued)) {
+        end(r, '已取消主动求助权限。')
+        system(r, 'help_disabled')
+      }
+    }
   }else if(m.type==='role'){
     const b=r.people.find(x=>x.key===m.key)
     requireInput(b,'missing_member')

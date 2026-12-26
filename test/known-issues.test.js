@@ -17,7 +17,7 @@ async function withHelp() {
   return {w,revoke:() => w.ui('authorize',{key,on:false})}
 }
 
-test('revoking queued help preserves the owner round and queue', {todo:'Q1 selective revocation'}, async () => {
+test('revoking queued help preserves the owner round and queue', async () => {
   const {w,revoke} = await withHelp()
   const ben = w.last().room.people[1]
   w.state.bots[1].mainSessionId = 'ben-chat'
@@ -37,7 +37,7 @@ test('revoking queued help preserves the owner round and queue', {todo:'Q1 selec
   assert.deepEqual(w.state.handoffs.map(h => h.bot), ['b','c'])
 })
 
-test('revoking active help starts the next owner round', {todo:'Q1 preserve later work'}, async () => {
+test('revoking active help starts the next owner round', async () => {
   const {w,revoke} = await withHelp()
   await w.help(question)
   await w.wake()
@@ -51,7 +51,7 @@ test('revoking active help starts the next owner round', {todo:'Q1 preserve late
   assert.deepEqual(w.last().room.pending, [])
 })
 
-test('one failed work read leaves the request open for its answer', {todo:'Q2 transient read'}, async () => {
+test('one failed work read leaves the request open for its answer', async () => {
   const w = world()
   await w.invite()
   const {round} = await w.send('@ada hi')
@@ -70,8 +70,8 @@ test('one failed work read leaves the request open for its answer', {todo:'Q2 tr
   assert.equal(w.last().round, null)
 })
 
-for (const [stage,todo] of [['submission','Q3 offline host'],['polling','Q4 interrupted poll']]) {
-  test('remote ' + stage + ' resumes after reconnecting', {todo}, async () => {
+for (const stage of ['submission','polling']) {
+  test('remote ' + stage + ' resumes after reconnecting', async () => {
     const {A,B,net,join,settle} = pair()
     await join()
     if (stage === 'submission') net.up = false
@@ -103,7 +103,7 @@ for (const [stage,todo] of [['submission','Q3 offline host'],['polling','Q4 inte
   })
 }
 
-test('a continuation tells the asker when help failed', {todo:'Q5 misleading continuation'}, async () => {
+test('a continuation tells the asker when help failed', async () => {
   const w = world()
   await w.invite()
   await w.send('@ada start')

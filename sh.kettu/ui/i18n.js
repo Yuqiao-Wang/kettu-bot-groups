@@ -28,7 +28,7 @@ export const messages = {
   no_match: ['没有找到合适的成员。请用 @ 点名，或补充成员的职责。', "No member fits. Mention one with @, or add to the members' roles."],
   stopped: ['你停止了这一轮。', 'You stopped this round.'],
   members_changed: ['成员已变更，本轮已停止。', 'Membership changed. This round stopped.'],
-  help_disabled: ['已取消主动求助权限，本轮已停止。', 'Permission to ask the group was revoked. This round stopped.'],
+  help_disabled: ['已撤销该成员的权限，相关求助已停止。', 'Permission revoked. Requests from this member were stopped.'],
   late: ['已经交给 Bot 的任务可能还在运行，迟到的回复不会进群。', ' Work already handed to a Bot may keep running. Late replies stay out of the group.'],
   unfinished: ['@{tag} 没有完成：{reason}', '@{tag} did not finish: {reason}'],
   not_forwarded: ['求助没有转交。成员不在群内、已在求助链中或已到轮次上限。', 'The request was not forwarded. The member is absent, already in the chain, or the round reached its limit.'],
