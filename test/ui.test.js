@@ -70,12 +70,20 @@ test('Markdown produces safe data for headings, quotes, inline formatting, links
 })
 
 test('deep emphasis preserves the words and renders at most five levels', () => {
-  function visible(part, depth = 0) {
-    if (typeof part === 'string') return part
-    if (part.type === 'em' || part.type === 'strong') depth++
-    assert.ok(depth <= 5)
-    return part.children.map(child => visible(child,depth)).join('')
+  function render(source) {
+    let levels = 0
+    function visible(part, depth = 0) {
+      if (typeof part === 'string') return part
+      if (part.type === 'em' || part.type === 'strong') depth++
+      levels = Math.max(levels,depth)
+      return part.children.map(child => visible(child,depth)).join('')
+    }
+    const [paragraph] = markdown(source)
+    return {text:visible(paragraph),levels}
   }
+  assert.deepEqual(render('# **one __two *three _four center_ three* two__ one**'), {
+    text:'one two three four center three two one',levels:5
+  })
   for (const marks of [['*','_'],['**','__','*','_']]) {
     let source = 'center'
     let words = source
@@ -84,8 +92,9 @@ test('deep emphasis preserves the words and renders at most five levels', () => 
       source = mark + 'left' + i + ' ' + source + ' right' + i + mark
       words = 'left' + i + ' ' + words + ' right' + i
     }
-    const [paragraph] = markdown(source)
-    assert.equal(visible(paragraph).replace(/[*_]/g,''), words)
+    const {text,levels} = render(source)
+    assert.ok(levels <= 5)
+    assert.equal(text.replace(/[*_]/g,''), words)
   }
 })
 
