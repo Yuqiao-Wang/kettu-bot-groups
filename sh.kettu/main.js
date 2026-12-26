@@ -545,6 +545,20 @@ async function result(id,requestId,local = false){
   return {status,...link}
 }
 function end(r,note=''){r.active=null;r.note=note}
+// Only the final turn at a given depth can satisfy the caller above it.
+// An intermediate question leaves a deeper job at the front of the queue.
+function settleHelp(a,message) {
+  const resume = a.queue[0]
+  if (!resume?.back || resume.depth !== a.job.depth - 1) return
+  if (message) {
+    resume.answerBy = message.tag
+    resume.replyTo = message.id
+  } else {
+    // Older saved rounds may already point at an intermediate question.
+    delete resume.answerBy
+    delete resume.replyTo
+  }
+}
 function failed(r, error) {
   const a = r.active
   if (!a) return
@@ -557,6 +571,7 @@ function failed(r, error) {
   if (bot) r.log.at(-1).author = bot.key
   a.failed ||= []
   a.failed.push(tag)
+  settleHelp(a,null)
   if(!a.queue.length)end(r,'本轮有成员未完成，请查看群通知。')
   else {a.phase='next';a.job=null;r.note='继续邀请其他成员'}
 }
@@ -589,11 +604,6 @@ function received(r,data){
     if (j.answerBy) r.log.at(-1).re = {kind:'back', tag:j.answerBy}
   } else if (asker) {
     r.log.at(-1).re = {kind:'ask', tag:asker}
-    const resume = a.queue[0]
-    if (resume?.back && resume.tag === asker) {
-      resume.answerBy = b.tag
-      resume.replyTo = message.id
-    }
   }
   if(a.ticket)r.log.at(-1).thread=a.ticket
   const ask=text.split('\n').pop().trim().match(/^[@＠]([a-z0-9][a-z0-9_-]*)[\s,，:：]+(.{2,700})$/i)
@@ -605,6 +615,7 @@ function received(r,data){
                       {tag:b.tag,back:true,depth:j.depth})
     } else system(r,'not_forwarded',{tag},'本次提及未转交，成员不在群内、已在求助链中或已到轮次上限。')
   }
+  settleHelp(a,message)
   a.phase='next';a.job=null
   if(!a.queue.length)end(r,'本轮已完成')
   else r.note='下一位 · @'+a.queue[0].tag

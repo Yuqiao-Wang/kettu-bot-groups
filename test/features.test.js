@@ -381,3 +381,36 @@ for (const replacement of ['local','peer','unknown author']) {
     assert.equal(w.state.handoffs.length,1)
   })
 }
+
+for (const status of ['delivered','failed']) {
+  test('nested help uses the middle member’s final result: '+status,async () => {
+    const w = world()
+    await w.invite(3)
+    await w.send('@ada question')
+    const original = w.room().seq
+    await w.answer('@ben please check?')
+    await w.wake()
+    await w.answer('@cy which port?')
+    const interim = w.room().seq
+    await w.wake()
+    await w.answer('8080')
+    await w.wake()
+    w.state.status = status
+    w.state.reply = 'use 8080'
+    await w.wake()
+    const final = w.room().seq
+    await w.wake()
+    const resume = w.state.handoffs.at(-1)
+    assert.deepEqual(w.state.handoffs.map(h=>h.bot),['a','b','c','b','a'])
+    if (status === 'failed') {
+      assert.doesNotMatch(resume.text,/已经回答/)
+      assert.match(resume.text,/未能回答/)
+    } else assert.match(resume.text,/已经回答/)
+    await w.answer('finished')
+    const reply = w.room().log.at(-1)
+    assert.notEqual(reply.replyTo,interim)
+    assert.equal(reply.re?.tag,status === 'failed' ? undefined : 'ben')
+    const detail = await view(w,'message',{group:'home',id:String(reply.id)})
+    assert.equal(detail.fields[1].value,'#'+(status === 'failed' ? original : final))
+  })
+}
