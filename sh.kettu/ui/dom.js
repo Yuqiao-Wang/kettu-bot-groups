@@ -88,7 +88,7 @@ export function render(parent, children) {
     }
     if (!node) {
       if (!item.tag) node = document.createTextNode(String(item))
-      else if (item.tag === 'svg' || item.tag === 'path') {
+      else if (item.tag === 'svg' || parent.namespaceURI === 'http://www.w3.org/2000/svg') {
         node = document.createElementNS('http://www.w3.org/2000/svg', item.tag)
       } else node = document.createElement(item.tag)
       node.renderKey = key

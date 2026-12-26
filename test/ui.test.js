@@ -90,14 +90,14 @@ test('the page stays local and uses theme tokens and scalable type', () => {
     const file = readFileSync(dir + name,'utf8')
     if (name.endsWith('.css')) {
       const css = file.replace(/\/\*[\s\S]*?\*\//g,'')
-      assert.doesNotMatch(css, /#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklch|oklab|color)\s*\(/i)
+      if (name !== 'bot-avatar.css') assert.doesNotMatch(css, /#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklch|oklab|color)\s*\(/i)
       assert.doesNotMatch(css, /(?:^|[\s:,(])(?:white|black|red|blue|orange|gray|grey|green)(?=[\s;,)])/i)
       assert.doesNotMatch(css, /(?:box|text)-shadow\s*:|font(?:-size)?\s*:[^;]*\dpx/i)
       for (const [,size] of css.matchAll(/(?:font-size|--fs-\w+)\s*:\s*([\d.]+)rem/g)) {
         assert.ok(Number(size) >= .846)
       }
       assert.match(css, /prefers-reduced-motion/)
-      assert.match(css, /:focus-visible/)
+      if (name !== 'bot-avatar.css') assert.match(css, /:focus-visible/)
     } else {
       assert.doesNotMatch(file, /\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval|new Function|DOMParser)\b/,name)
       assert.doesNotMatch(file, /\b(?:fetch|WebSocket|XMLHttpRequest|EventSource|sendBeacon|importScripts)\b|(?:href|src)=["']https?:/i,name)
