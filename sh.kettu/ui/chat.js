@@ -74,7 +74,7 @@ function reply(ui, m, person, tags, key) {
   const name = m.who || person?.name || m.tag
   const remote = person && person.host !== 'local'
   return h('article', {key,class:'msg'},
-    avatar(name,ui.data.room.people.indexOf(person)),
+    avatar(name,person?.key),
     box('grow',
       m.re && box('thread',icon('reply',13),span('',prose(highlights(t(m.re.kind, m.re),tags)))),
       box('who',h('b',{},name),span('','@' + m.tag),

@@ -25,8 +25,8 @@ function invite(ui, run) {
       box('hosthead',icon('monitor',14),span('',name),
         !local && span(host.online ? 'dot ok' : 'dot'), !local && span('note',status)),
       local && !candidates.length && box('note',t('noBots')),
-      candidates.map((b,index) => h('div',{key:b.key,class:'pick'},
-        avatar(b.name,index,'sm'),
+      candidates.map(b => h('div',{key:b.key,class:'pick'},
+        avatar(b.name,b.key,'sm'),
         box('grow',h('b',{class:'clip'},b.name),
           h('small',{},'@' + b.handle + (b.role ? ' · ' + b.role : ''))),
         existing.has(b.key) ? span('badge',t('inGroup')) :
@@ -60,7 +60,10 @@ function sharing(ui, run) {
   for (const id of grants) {
     if (bots.has(id)) continue
     const old = data.room.people.find(b => b.host === 'local' && b.id === id)
-    bots.set(id, {id,name:old?.name || id,handle:old?.handle,missing:true})
+    bots.set(id, {
+      id, key:old?.key || JSON.stringify(['local',id]),
+      name:old?.name || id, handle:old?.handle, missing:true
+    })
   }
   return [
     h('p',{class:'note'},t('shareHint')),
@@ -73,12 +76,12 @@ function sharing(ui, run) {
       !other.online && span('note',t('offline'))))),
       h('div',{key:host.id,class:'grants'},
         !bots.size && box('note',t('noBots')),
-        [...bots.values()].map((b,index) => {
+        [...bots.values()].map(b => {
           const shared = grants.has(b.id)
           const detail = [b.handle && '@' + b.handle, b.missing && t('gone'),
             shared ? t('shared',{label}) : t('notShared')].filter(Boolean).join(' · ')
           return h('div',{key:b.id,class:'pick'},
-            avatar(b.name,index,'sm'),
+            avatar(b.name,b.key,'sm'),
             box('grow',h('b',{},b.name),h('small',{class:'clip',title:detail},detail)),
             toggle(t('shareToggle',{label,name:b.name}), shared, () =>
               run({type:'share',host:host.id,id:b.id,on:!shared}),ops.attrs('dialog',b.id)))

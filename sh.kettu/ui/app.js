@@ -201,8 +201,8 @@ function empty(room) {
     h('h3', {}, t(none ? 'firstMember' : 'firstMessage')),
     h('p', {}, t(none ? 'firstMemberHint' : 'firstMessageHint')),
     none ? button('inviteMembers','plus',e => openDialog('inviteMembers',e.currentTarget),'primary')
-      : box('ideas',room.people.map((b,i) => h('button',{key:b.key,onclick:() => ui.mention(b.tag)},
-        avatar(b.name,i,'sm'), '@' + b.tag))),
+      : box('ideas',room.people.map(b => h('button',{key:b.key,onclick:() => ui.mention(b.tag)},
+        avatar(b.name,b.key,'sm'), '@' + b.tag))),
     none && box('steps',t('steps')))
 }
 

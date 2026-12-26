@@ -1,11 +1,12 @@
-import { outbox, prose } from '../sh.kettu/ui/chat.js'
+import { dialogContent } from '../sh.kettu/ui/dialogs.js'
+import { outbox, prose, transcript } from '../sh.kettu/ui/chat.js'
 import { operations } from '../sh.kettu/ui/actions.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { loadPluginFromSource } from '@kettuai/plugin-api/testing'
 import { language, messages, t, eventText, title } from '../sh.kettu/ui/i18n.js'
-import { markdown, highlights, recipients, atCursor, clock, day, elapsed, turnStates } from '../sh.kettu/ui/text.js'
+import { markdown, highlights, recipients, atCursor, rankMentions, editingMention, clock, day, elapsed, turnStates } from '../sh.kettu/ui/text.js'
 
 const source = readFileSync('sh.kettu/main.js', 'utf8')
 const manifest = JSON.parse(readFileSync('plugin.json', 'utf8'))
@@ -188,4 +189,71 @@ test('indented fences, literal code and nested lists stay in their parent item',
   assert.deepEqual(third.children[2].children,['more'])
   const [open] = markdown('- A\n\n  \x60\x60\x60\n  x')
   assert.deepEqual(open.children[0].children[1].children[0].children,['x'])
+})
+
+test('only the active incomplete mention defers its warning, without changing validation', () => {
+  const people = [{tag:'dan'}]
+  for (const text of ['@', 'hey ＠', '@Da', '＠DA', '@dan @da', '@所']) {
+    const menu = atCursor(text, text.length)
+    const result = recipients(text, people)
+    assert.ok(result.error, text)
+    assert.equal(editingMention(result.error, menu), true, text)
+    assert.equal(editingMention(result.error, null), false, text)
+    assert.deepEqual(result, recipients(text, people))
+  }
+  const text = '@missing @da'
+  const {error} = recipients(text, people)
+  assert.equal(editingMention(error, atCursor(text, text.length)), false)
+})
+
+test('mention results prefer handle prefixes, then names, preserving member order within each rank', () => {
+  const items = [
+    {tag:'ada', name:'Ada'}, {tag:'z', name:'DA team'}, {tag:'dan', name:'Doc'},
+    {tag:'x', name:'Brenda'}, {tag:'daisy', name:'Test'}, {tag:'a', name:'Dan'},
+    {tag:'other', name:'Other'}
+  ]
+  assert.deepEqual(rankMentions(items, 'Da').map(b => b.tag), ['dan','daisy','z','a','ada','x'])
+  assert.deepEqual(rankMentions(items, ''), items)
+  assert.deepEqual(rankMentions(items, 'not-found'), [])
+})
+
+test('one Bot keeps its color across chat, filtered invitations, sharing and membership changes', () => {
+  const bot = (id, tag) => ({id, key:JSON.stringify(['local', id]), host:'local', tag, handle:tag, name:tag})
+  const ada = bot('b1','ada'), ben = bot('b2','ben'), dan = bot('b4','dan')
+  const room = {people:[ada,ben,dan], log:[{kind:'bot', id:1, tag:'dan', text:'ok', at:1}]}
+  const ui = {
+    data:{room, bots:[ben,dan], shared:[], hosts:[{id:'other',name:'Remote'}]},
+    dialog:{type:'inviteMembers', query:'dan'},
+    outbox:{forRoom:() => []}, ops:{attrs:() => ({}), notice:() => null}
+  }
+  function color(nodes) {
+    for (const node of nodes) {
+      if (node.attrs?.class?.startsWith('avatar ') && node.children[0] === 'D') {
+        return node.attrs.class.match(/\bc[1-4]\b/)?.[0]
+      }
+      const child = node.children && color(node.children)
+      if (child) return child
+    }
+  }
+  const initial = color([transcript(ui)])
+  assert.ok(initial)
+  assert.equal(color(dialogContent(ui)), initial)
+  ui.dialog.type = 'sharing'
+  assert.equal(color(dialogContent(ui)), initial)
+  room.people.shift()
+  assert.equal(color([transcript(ui)]), initial)
+  ui.data.bots.pop()
+  ui.data.shared.push({host:'other',id:dan.id})
+  assert.equal(color(dialogContent(ui)), initial)
+})
+
+test('the narrow composer reserves space for two full lines plus padding', () => {
+  const css = readFileSync('sh.kettu/ui/style.css','utf8')
+  const narrow = css.split(/@media\s*\(max-width:\s*720px\)\s*\{/).slice(1)
+  const rules = narrow.map(section => section.split('\n}')[0]).join('\n')
+  const height = rules.match(/\.composer textarea\s*\{[^}]*min-height:\s*calc\(([\d.]+)lh\s*\+\s*([\d.]+)rem\)/)
+  const padding = css.match(/\.composer textarea\s*\{[^}]*padding:\s*([\d.]+)rem/)
+  assert.ok(height && padding)
+  assert.ok(Number(height[1]) >= 2)
+  assert.ok(Number(height[2]) >= 2 * Number(padding[1]))
 })

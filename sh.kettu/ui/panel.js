@@ -9,7 +9,7 @@ export function toggle(label, on, click, attrs = {}) {
   })
 }
 
-function member(ui, drafts, b, index, current) {
+function member(ui, drafts, b, current) {
   const { ops } = ui
   const place = 'member-' + b.key
   const edit = drafts.members.get(b.key)
@@ -34,7 +34,7 @@ function member(ui, drafts, b, index, current) {
   const dot = active ? 'busy' : b.state === 'gone' ? 'bad' : b.state
   const actionName = label => t(label) + ' @' + b.tag
   return h('section',{key:b.key,class:'member' + (edit ? ' open' : '')},
-    h('div',{title:status,'aria-label':status},avatar(b.name,index,'',dot)),
+    h('div',{title:status,'aria-label':status},avatar(b.name,b.key,'',dot)),
     box('grow',
       box('rowline',h('b',{class:'clip',title:b.name},b.name),active && span('badge attn clip',status)),
       h('small',{class:'clip',title:'@' + b.tag + ' · ' + computer(b)},'@' + b.tag + ' · ' + computer(b))),
@@ -67,7 +67,7 @@ function members(ui, draft) {
   return h('section',{class:'pane',id:'membersPane',hidden:ui.tab !== 'people'},
     h('h4',{},span('grow',t('people') + ' · ' + room.people.length),
       button('invite','plus',e => ui.openDialog('inviteMembers',e.currentTarget),'primary sm',{id:'invite'})),
-    h('div',{key:'members'},room.people.map((b,i) => member(ui,draft,b,i,round?.current))),
+    h('div',{key:'members'},room.people.map(b => member(ui,draft,b,round?.current))),
     box('sep'),
     h('h4',{},t('settings')),
     h('div',{class:'rowline',key:'rename'},

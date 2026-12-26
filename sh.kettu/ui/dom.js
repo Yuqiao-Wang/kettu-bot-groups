@@ -38,8 +38,18 @@ export function button(label, glyph, onclick, cls = '', attrs = {}) {
   }, glyph && icon(glyph), !iconOnly && span('label', text))
 }
 
-export function avatar(name, index, size = '', state = '') {
-  const color = index >= 0 ? ' c' + (index % 4 + 1) : ''
+function avatarColor(key) {
+  if (!key) return ''
+  let hash = 0
+  for (let i = 0; i < key.length; i++) {
+    hash = Math.imul(hash, 31) + key.charCodeAt(i)
+  }
+  const slot = (hash ^ (hash >>> 16)) & 3
+  return ' c' + (slot + 1)
+}
+
+export function avatar(name, key, size = '', state = '') {
+  const color = avatarColor(key)
   const initial = Array.from(name || '?')[0].toUpperCase()
   return span('avatar ' + size + color, initial, state && span('dot ' + state))
 }

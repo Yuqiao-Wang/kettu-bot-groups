@@ -19,6 +19,26 @@ export function atCursor(text, end) {
   return { start:end - match[2].length - 1, end, query:match[2].toLowerCase() }
 }
 
+export function rankMentions(items, query) {
+  const handles = [], names = [], others = []
+  const term = query.toLowerCase()
+  for (const item of items) {
+    const tag = item.tag.toLowerCase()
+    const name = item.name.toLowerCase()
+    if (tag.startsWith(term)) handles.push(item)
+    else if (name.startsWith(term)) names.push(item)
+    else if (tag.includes(term) || name.includes(term)) others.push(item)
+  }
+  return [...handles, ...names, ...others]
+}
+
+// Keep validation active for sending. Only defer the warning for the word being edited.
+export function editingMention(error, menu) {
+  if (!menu || menu.start === menu.end) return false
+  if (error.code === 'invalid_mention') return true
+  return error.code === 'unknown_tag' && error.a.tag === menu.query
+}
+
 const pad = n => String(n).padStart(2, '0')
 export function elapsed(since, now = Date.now()) {
   const seconds = Math.max(0, Math.floor((now - since) / 1000))

@@ -1,5 +1,5 @@
 import { t, tagList, reason, computer } from './i18n.js'
-import { atCursor, recipients, elapsed, turnStates } from './text.js'
+import { atCursor, rankMentions, editingMention, recipients, elapsed, turnStates } from './text.js'
 import { h, span, box, button, avatar, icon, byId, render } from './dom.js'
 import { rememberScroll } from './chat.js'
 
@@ -8,13 +8,13 @@ function roundStrip(ui) {
   if (!round && !room.pending.length) return null
   const chips = []
   for (const [tag, status] of turnStates(round)) {
-    const index = room.people.findIndex(b => b.tag === tag)
+    const person = room.people.find(b => b.tag === tag)
     const current = tag === round.current?.tag
     const working = current && status === 'replying'
     const style = current ? (status === 'needs' ? 'needs' : 'working') :
       status === 'unfinishedState' ? 'failed' : ''
     chips.push(h('span', {key:tag,class:'chip ' + style},
-      avatar(room.people[index]?.name || tag,index,'xs'), span('clip',tag),
+      avatar(person?.name || tag,person?.key,'xs'), span('clip',tag),
       working && span('spin'), t(status),
       working && h('time',{id:'elapsed'},elapsed(round.current.since))))
   }
@@ -26,7 +26,8 @@ function roundStrip(ui) {
       'sm danger',{id:'stop',...ui.ops.attrs('stop')}))
 }
 
-function audience(result) {
+function audience(result, menu) {
+  if (result.error && editingMention(result.error, menu)) return span('aud', t('mentionMember'))
   if (result.error) return h('span',{class:'aud bad',role:'alert'},reason(result.error))
   const value = result.mode === 'all' ? t('everyone',{n:result.tags.length}) :
     result.mode === 'mention' ? tagList(result.tags) : t('auto')
@@ -107,11 +108,11 @@ export function composer(ui) {
 
   function choices() {
     if (!menu || menu.room !== room().id) return []
-    const list = room().people.map((b,i) => ({
-      key:b.key, name:b.name, tag:b.tag, index:i, description:computer(b) + (b.role ? ' · ' + b.role : '')
+    const list = room().people.map(b => ({
+      key:b.key, name:b.name, tag:b.tag, description:computer(b) + (b.role ? ' · ' + b.role : '')
     }))
-    list.push({key:'all', name:'@' + t('allTag'), tag:t('allTag'), description:t('allHint')})
-    return list.filter(b => (b.name + ' ' + b.tag).toLowerCase().includes(menu.query))
+    list.push({all:true, key:'all', name:'@' + t('allTag'), tag:t('allTag'), description:t('allHint')})
+    return rankMentions(list, menu.query)
   }
 
   function suggestions() {
@@ -122,8 +123,8 @@ export function composer(ui) {
       items.length ? items.map((item,i) => h('button',{
         key:item.key, type:'button', role:'option','aria-selected':String(i === active),
         onmousedown:e => e.preventDefault(), onclick:() => insert(item.tag,menu)
-      }, item.index == null ? span('avatar sm',icon('users')) : avatar(item.name,item.index,'sm'),
-      span('grow', span('clip',item.name + (item.index == null ? '' : ' @' + item.tag)),
+      }, item.all ? span('avatar sm',icon('users')) : avatar(item.name,item.key,'sm'),
+      span('grow', span('clip',item.name + (item.all ? '' : ' @' + item.tag)),
         h('small',{class:'clip'},item.description)))) : box('note',t('noMatch')))
   }
 
@@ -193,11 +194,14 @@ export function composer(ui) {
         },
         oncompositionend:e => { e.target.composing = false; update() },
         oninput:update, onkeydown:keydown, onclick:hide,
-        onkeyup:e => { if (['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) hide() }
+        onblur:hide,
+        onselectionchange:({target}) => {
+          if (menu && (target.selectionStart !== menu.end || target.selectionEnd !== menu.end)) hide()
+        }
       }),
       h('div',{key:'bar',class:'bar'},
         button('mentionMember','at',openMenu,'icon',{id:'at',disabled}),
-        box('grow',audience(result)),
+        box('grow',audience(result,menu)),
         text.length > 1500 ? span('count',text.length + '/1800') : span('hint',t('keys')),
         button('send','up',send,'primary',{id:'send',disabled:disabled || !text.trim() || !!result.error}))
     ]

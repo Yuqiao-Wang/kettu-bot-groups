@@ -711,6 +711,7 @@ dialog .foot {
   .top .btn { width: 2.15rem; padding: 0; }
   .log { padding: .5rem .75rem; }
   .dock { padding: 0 .6rem .6rem; }
+  .composer textarea { min-height: calc(2lh + .2rem); }
   .composer .hint { display: none; }
   .event { padding-left: 0; }
   .split { grid-template-columns: 1fr; }
@@ -822,6 +823,7 @@ mark.at { font-size: inherit; }
 .composer .aud.bad { color: var(--danger); }
 .composer .count { font-size: var(--fs-xs); color: var(--text-secondary); }
 @container (max-width: 34rem) {
+  .composer textarea { min-height: calc(2lh + .2rem); }
   .composer .hint { display: none; }
 }
 #suggest { z-index: 2; }
