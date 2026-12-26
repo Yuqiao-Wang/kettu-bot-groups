@@ -21,6 +21,7 @@ export function operations(ui) {
         ui.draw()
       }, 3000)
     }
+    if (error && current.place !== 'dialog' && ui.dialog) ui.error = error
     if (!error) current.complete?.()
   }
 
@@ -40,6 +41,7 @@ export function operations(ui) {
 
   function run(place, commands, success = 'updated', complete) {
     if (job) return
+    if (place === 'dialog') ui.error = null
     job = {place, address:address(place), commands, success, complete, room:ui.data.room.id}
     feedback.delete(job.address)
     advance()
@@ -62,7 +64,10 @@ export function operations(ui) {
 
   function notice(place) {
     const entry = feedback.get(address(place))
-    if (!entry) return null
+    if (job?.address === address(place) && place === 'refresh') {
+      return h('p', {key:'refreshing', class:'notice', role:'status'}, t('progress'))
+    }
+    if (!entry || (entry.error && entry.error.code === ui.data.warning?.code)) return null
     return h('p', {key:'notice-' + place, class:'notice ' + (entry.error ? 'bad' : ''), role:'status'},
       entry.error ? reason(entry.error) : t(entry.success))
   }

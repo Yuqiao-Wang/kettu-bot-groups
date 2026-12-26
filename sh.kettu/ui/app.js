@@ -57,7 +57,7 @@ function receive(msg) {
   }
   ui.outbox.receive(msg)
   const handled = ops.receive(msg)
-  if (msg.error && (!ui.data || msg.error.client == null) && (!handled || (ui.dialog && !ops.notice('dialog')))) {
+  if (msg.error && !handled && (!ui.data || msg.error.client == null)) {
     ui.error = msg.error
   }
   draw()
@@ -121,7 +121,13 @@ function groupRow(g) {
   if (g.n && last) line = t('last_line', {who, text:last.text.replace(/\s+/g,' ')})
   if (g.live) {
     const tag = g.current
-    line = g.needs ? t('approval',{tag}) : (tag ? t('working',{tag}) : t('picking')) + '…'
+    const round = room.id === g.id ? ui.data.round : null
+    if (g.needs) line = t('approval',{tag})
+    else if (round?.selecting) line = t('picking') + '…'
+    else if (!tag) line = t('inProgress')
+    else if (round?.current?.state === 'host') line = tag + ' ' + t('waitingHost')
+    else if (round?.current?.state === 'queued') line = tag + ' ' + t('inQueue')
+    else line = t('working',{tag}) + '…'
   }
   return h('button', {
     key:g.id, class:'group', title:name, ...ops.attrs('pick',g.id), 'aria-current':String(g.id === room.id),

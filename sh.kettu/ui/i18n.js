@@ -111,6 +111,7 @@ export const messages = {
   saved: ['已保存', 'Saved'],
   updated: ['已更新', 'Updated'],
   added: ['已加入群聊', 'Added to group'],
+  inProgress: ['进行中', 'In progress'],
   progress: ['处理中…', 'Working…'],
   stop: ['停止', 'Stop'],
   done: ['完成', 'Done'],
