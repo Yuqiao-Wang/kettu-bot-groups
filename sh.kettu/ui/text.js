@@ -1,9 +1,17 @@
 // Keep the script's ASCII handle boundaries, including the email exclusions.
-const mentions = /(?:^|[^a-z0-9_.+%-])[@＠]([a-z0-9][a-z0-9_-]*)/gi
+function* handleMatches(text) {
+  let end = -1
+  for (const match of text.matchAll(/[@＠]([a-z0-9][a-z0-9_-]*)/gi)) {
+    // Allow @ada@ben only when the preceding token was itself a mention.
+    if (match.index !== end && /[a-z0-9_.+%-]/i.test(text[match.index - 1] || '')) continue
+    end = match.index + match[0].length
+    yield match
+  }
+}
 
 export function recipients(value, people) {
   const text = value.trim().slice(0, 1800)
-  const tags = [...new Set(Array.from(text.matchAll(mentions), m => m[1].toLowerCase()))]
+  const tags = [...new Set(Array.from(handleMatches(text), m => m[1].toLowerCase()))]
   if (tags.includes('all') || /[@＠]所有人/.test(text)) {
     return {mode:'all', tags:people.map(b => b.tag)}
   }
@@ -61,7 +69,7 @@ export function day(at, now = Date.now()) {
 export function highlights(text, tags) {
   const parts = []
   let from = 0
-  for (const match of text.matchAll(mentions)) {
+  for (const match of handleMatches(text)) {
     const tag = match[1]
     if (!tags.has(tag.toLowerCase())) continue
     const end = match.index + match[0].length

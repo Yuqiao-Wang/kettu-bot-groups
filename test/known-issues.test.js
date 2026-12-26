@@ -183,7 +183,7 @@ for (const [field,limit,read] of [
     return (await w.ui('role',{key,role})).room.people[0].role
   }]
 ]) {
-  test('a clipped ' + field + ' preserves whole emoji', {todo:'Q10 split surrogate'}, async () => {
+  test('a clipped ' + field + ' preserves whole emoji', async () => {
     const w = world()
     await w.invite()
     const value = await read(w,edge(limit))
@@ -193,7 +193,7 @@ for (const [field,limit,read] of [
 }
 
 for (const view of ['history','groups']) {
-  test(view + ' previews preserve whole emoji', {todo:'Q10 native preview'}, async () => {
+  test(view + ' previews preserve whole emoji', async () => {
     const w = world()
     await w.invite()
     await w.send('@ada hi')
@@ -205,7 +205,7 @@ for (const view of ['history','groups']) {
   })
 }
 
-test('a clipped handoff preserves whole emoji', {todo:'Q10 handoff boundary'}, async () => {
+test('a clipped handoff preserves whole emoji', async () => {
   const w = world()
   await fullGroup(w,'"')
   await w.ui('memory',{text:'m'.repeat(1500)})
@@ -216,7 +216,7 @@ test('a clipped handoff preserves whole emoji', {todo:'Q10 handoff boundary'}, a
 })
 
 for (const source of ['script','page']) {
-  test(source + ' recognizes adjacent mentions but ignores email addresses', {todo:'Q11 adjacent handles'}, async () => {
+  test(source + ' recognizes adjacent mentions but ignores email addresses', async () => {
     const w = world()
     const {room} = await w.invite(3)
     const text = '@ada@ben 看看 mail@cy.example'
@@ -264,7 +264,7 @@ test('native compose dispatches before returning', {todo:'Q14 delayed dispatch'}
   assert.deepEqual(w.state.handoffs.map(h => h.bot), ['b'])
 })
 
-test('a quote-heavy handoff keeps the question and final rule', {todo:'Q15 clipped prompt'}, async () => {
+test('a quote-heavy handoff keeps the question and final rule', async () => {
   const w = world()
   await fullGroup(w,'"')
   const question = '@all ' + '"'.repeat(1792) + 'END'
