@@ -1,4 +1,4 @@
-import { outbox } from '../sh.kettu/ui/chat.js'
+import { outbox, prose } from '../sh.kettu/ui/chat.js'
 import { operations } from '../sh.kettu/ui/actions.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -157,4 +157,35 @@ test('member saves wait for the right acknowledgement and unlock after a timeout
   ops.receive({error:{code:'name_required',a:{}}})
   assert.deepEqual(ops.notice('dialog').children,[t('name_required')])
   assert.equal(ops.attrs('dialog').disabled,false)
+})
+
+test('loose numbered lists retain paragraphs and actual start attributes', () => {
+  const blocks = prose(markdown('1. a\n\n2. b\n\n   补充说明\n\n3. c'))
+  assert.equal(blocks.length,1)
+  assert.equal(blocks[0].tag,'ol')
+  assert.equal(blocks[0].attrs.start,1)
+  const items = blocks[0].children
+  assert.deepEqual(items.map(li => li.children[0]),['a','b','c'])
+  assert.equal(items[1].children[1].tag,'p')
+  assert.deepEqual(items[1].children[1].children,['补充说明'])
+  const split = prose(markdown('4. a\n\nnot indented\n\n5. b\n\n6. c'))
+  assert.deepEqual(split.map(b => b.tag),['ol','p','ol'])
+  assert.equal(split[0].attrs.start,4)
+  assert.equal(split[2].attrs.start,5)
+  assert.equal(split[2].children.length,2)
+})
+
+test('indented fences, literal code and nested lists stay in their parent item', () => {
+  const [list] = markdown('7. A\n\n   ~~~js\n   if (x) {\n     f()\n   }\n   ~~~\n\n8. B\n\n       literal **code**\n\n9. C\n\n   - one\n\n   - two\n\n   more\n\n10. D')
+  assert.equal(list.start,7)
+  assert.equal(list.children.length,4)
+  const [first,second,third] = list.children
+  assert.equal(first.children[1].type,'pre')
+  assert.deepEqual(first.children[1].children[0].children,['if (x) {\n  f()\n}'])
+  assert.deepEqual(second.children[1].children[0].children,['literal **code**'])
+  assert.equal(third.children[1].type,'ul')
+  assert.equal(third.children[1].children.length,2)
+  assert.deepEqual(third.children[2].children,['more'])
+  const [open] = markdown('- A\n\n  \x60\x60\x60\n  x')
+  assert.deepEqual(open.children[0].children[1].children[0].children,['x'])
 })

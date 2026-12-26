@@ -41,9 +41,14 @@ export function outbox(draw) {
   return {send, receive, retry:submit, forRoom:id => [...entries.values()].filter(m => m.room === id)}
 }
 
-function prose(tokens) {
-  return tokens.map(part => typeof part === 'string' ? part :
-    h(part.type, part.type === 'mark' ? {class:'at'} : {}, prose(part.children)))
+export function prose(tokens) {
+  return tokens.map(part => {
+    if (typeof part === 'string') return part
+    const attrs = {}
+    if (part.type === 'mark') attrs.class = 'at'
+    if (part.type === 'ol') attrs.start = part.start
+    return h(part.type, attrs, prose(part.children))
+  })
 }
 
 function system(ui, m, person, key) {

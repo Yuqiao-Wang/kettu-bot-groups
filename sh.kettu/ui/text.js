@@ -85,21 +85,76 @@ export function markdown(text, tags = new Set()) {
   const blocks = []
   let i = 0
 
-  function list(first, nested) {
-    const type = /^\d/.test(first[2]) ? 'ol' : 'ul'
-    const children = []
+  function codeBlock(code) {
+    return {type:'pre', children:[{type:'code', children:[code.join('\n')]}]}
+  }
+
+  function fenced(marker) {
+    const indent = lines[i].length - lines[i].trimStart().length
+    const code = []
+    i++
+    while (i < lines.length && lines[i].trim() !== marker) {
+      const line = lines[i++]
+      code.push(line.slice(Math.min(indent, line.length - line.trimStart().length)))
+    }
+    if (i < lines.length) i++
+    return codeBlock(code)
+  }
+
+  function indentedCode(indent) {
+    const code = []
     while (i < lines.length) {
-      const item = lines[i].match(bullet)
-      if (!item || item[1].length < first[1].length) break
-      if (item[1].length > first[1].length && !nested) {
-        children.at(-1).children.push(list(item, true))
-        continue
-      }
-      if (/^\d/.test(item[2]) !== (type === 'ol')) break
-      children.push({type:'li', children:inline(item[3], tags)})
+      const line = lines[i]
+      if (line.trim() && line.length - line.trimStart().length < indent) break
+      code.push(line.slice(indent))
       i++
     }
-    return {type, children}
+    while (code.at(-1) === '') code.pop()
+    return codeBlock(code)
+  }
+
+  function list(first, nested) {
+    const ordered = /^\d/.test(first[2])
+    const indent = first[1].length
+    const children = []
+    const result = {type:ordered ? 'ol' : 'ul', children}
+    if (ordered) result.start = parseInt(first[2],10)
+
+    // Blank lines alone never terminate a list. A dedent returns control to
+    // the parent, which may itself be a list with a pending continuation.
+    while (i < lines.length) {
+      const item = lines[i].match(bullet)
+      if (!item || item[1].length !== indent || /^\d/.test(item[2]) !== ordered) break
+      const content = inline(item[3], tags)
+      children.push({type:'li', children:content})
+      const codeIndent = lines[i].length - item[3].length + 4
+      i++
+      while (i < lines.length) {
+        const line = lines[i]
+        if (!line.trim()) {
+          i++
+          continue
+        }
+        const offset = line.length - line.trimStart().length
+        if (offset <= indent) break
+        const start = line.match(fence)
+        const sub = line.match(bullet)
+        if (start) content.push(fenced(start[1]))
+        else if (offset >= codeIndent) content.push(indentedCode(codeIndent))
+        else if (sub && !nested) content.push(list(sub, true))
+        else {
+          const paragraph = [line.trimStart()]
+          i++
+          while (i < lines.length && lines[i].trim() && !bullet.test(lines[i]) && !fence.test(lines[i])) {
+            const depth = lines[i].length - lines[i].trimStart().length
+            if (depth <= indent || depth >= codeIndent) break
+            paragraph.push(lines[i++].trimStart())
+          }
+          content.push({type:'p', children:inline(paragraph.join('\n'), tags)})
+        }
+      }
+    }
+    return result
   }
 
   while (i < lines.length) {
@@ -107,11 +162,7 @@ export function markdown(text, tags = new Set()) {
     const start = line.match(fence)
     const item = line.match(bullet)
     if (start) {
-      const code = []
-      i++
-      while (i < lines.length && lines[i].trim() !== start[1]) code.push(lines[i++])
-      i++
-      blocks.push({type:'pre', children:[{type:'code', children:[code.join('\n')]}]})
+      blocks.push(fenced(start[1]))
     } else if (item) {
       blocks.push(list(item, false))
     } else if (heading.test(line)) {
