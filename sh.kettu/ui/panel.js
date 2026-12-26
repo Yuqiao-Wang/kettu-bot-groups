@@ -1,4 +1,6 @@
-import { h, span, box, button, avatar } from './dom.js'
+import { botAvatar } from './bot-avatar.js'
+import { turnDots } from './turn-dots.js'
+import { h, span, box, button } from './dom.js'
 import { t, computer, title } from './i18n.js'
 import { day, clock, turnStates } from './text.js'
 
@@ -29,14 +31,16 @@ function member(ui, drafts, b, current) {
       if (submitted.role === edit.role && submitted.canAsk === edit.canAsk) drafts.members.delete(b.key)
     })
   }
-  const active = current?.tag === b.tag
+  const unavailable = b.state === 'offline' || b.state === 'gone'
+  const active = !unavailable && current?.tag === b.tag
   const status = active ? t(turnStates(ui.data.round).get(b.tag)) : t(b.state)
-  const dot = active ? 'busy' : b.state === 'gone' ? 'bad' : b.state
+  const state = ui.states.get(b.tag)
   const actionName = label => t(label) + ' @' + b.tag
   return h('section',{key:b.key,class:'member' + (edit ? ' open' : '')},
-    h('div',{title:status,'aria-label':status},avatar(b.name,b.key,'',dot)),
+    h('div',{title:status,'aria-label':status},botAvatar(b,32,state)),
     box('grow',
-      box('rowline',h('b',{class:'clip',title:b.name},b.name),active && span('badge attn clip',status)),
+      box('rowline',h('b',{class:'clip',title:b.name},b.name),state === 'working' && turnDots,
+        unavailable ? span('badge clip',status) : active && span('badge attn clip',status)),
       h('small',{class:'clip',title:'@' + b.tag + ' · ' + computer(b)},'@' + b.tag + ' · ' + computer(b))),
     box('rowline member-tools',
       button('reply','at',() => ui.mention(b.tag),'sm icon',{'aria-label':actionName('reply')}),

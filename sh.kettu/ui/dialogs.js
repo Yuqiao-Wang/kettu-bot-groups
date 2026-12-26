@@ -1,5 +1,6 @@
+import { botAvatar } from './bot-avatar.js'
 import { t, reason } from './i18n.js'
-import { h, span, box, button, avatar, icon } from './dom.js'
+import { h, span, box, button, icon } from './dom.js'
 import { toggle } from './panel.js'
 
 function hostLabel(host, hosts) {
@@ -26,7 +27,7 @@ function invite(ui, run) {
         !local && span(host.online ? 'dot ok' : 'dot'), !local && span('note',status)),
       local && !candidates.length && box('note',t('noBots')),
       candidates.map(b => h('div',{key:b.key,class:'pick'},
-        avatar(b.name,b.key,'sm'),
+        botAvatar(b,24),
         box('grow',h('b',{class:'clip'},b.name),
           h('small',{},'@' + b.handle + (b.role ? ' · ' + b.role : ''))),
         existing.has(b.key) ? span('badge',t('inGroup')) :
@@ -61,7 +62,7 @@ function sharing(ui, run) {
     if (bots.has(id)) continue
     const old = data.room.people.find(b => b.host === 'local' && b.id === id)
     bots.set(id, {
-      id, key:old?.key || JSON.stringify(['local',id]),
+      id, avatar:old?.avatar,
       name:old?.name || id, handle:old?.handle, missing:true
     })
   }
@@ -81,7 +82,7 @@ function sharing(ui, run) {
           const detail = [b.handle && '@' + b.handle, b.missing && t('gone'),
             shared ? t('shared',{label}) : t('notShared')].filter(Boolean).join(' · ')
           return h('div',{key:b.id,class:'pick'},
-            avatar(b.name,b.key,'sm'),
+            botAvatar(b,24),
             box('grow',h('b',{},b.name),h('small',{class:'clip',title:detail},detail)),
             toggle(t('shareToggle',{label,name:b.name}), shared, () =>
               run({type:'share',host:host.id,id:b.id,on:!shared}),ops.attrs('dialog',b.id)))

@@ -220,23 +220,24 @@ test('mention results prefer handle prefixes, then names, preserving member orde
 test('one Bot keeps its color across chat, filtered invitations, sharing and membership changes', () => {
   const bot = (id, tag) => ({id, key:JSON.stringify(['local', id]), host:'local', tag, handle:tag, name:tag})
   const ada = bot('b1','ada'), ben = bot('b2','ben'), dan = bot('b4','dan')
+  dan.avatar = {kind:'preset',preset:'fox',palette:'amber'}
   const room = {people:[ada,ben,dan], log:[{kind:'bot', id:1, tag:'dan', text:'ok', at:1}]}
   const ui = {
-    data:{room, bots:[ben,dan], shared:[], hosts:[{id:'other',name:'Remote'}]},
+    states:new Map(), data:{room, bots:[ben,dan], shared:[], hosts:[{id:'other',name:'Remote'}]},
     dialog:{type:'inviteMembers', query:'dan'},
     outbox:{forRoom:() => []}, ops:{attrs:() => ({}), notice:() => null}
   }
   function color(nodes) {
     for (const node of nodes) {
-      if (node.attrs?.class?.startsWith('avatar ') && node.children[0] === 'D') {
-        return node.attrs.class.match(/\bc[1-4]\b/)?.[0]
+      if (node.attrs?.class === 'bot-avatar' && node.children.some(c => c.attrs?.['data-fig'] === 'fox')) {
+        return node.attrs['data-palette']
       }
       const child = node.children && color(node.children)
       if (child) return child
     }
   }
   const initial = color([transcript(ui)])
-  assert.ok(initial)
+  assert.equal(initial,'amber')
   assert.equal(color(dialogContent(ui)), initial)
   ui.dialog.type = 'sharing'
   assert.equal(color(dialogContent(ui)), initial)

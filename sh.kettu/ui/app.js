@@ -1,3 +1,6 @@
+import { botAvatar } from './bot-avatar.js'
+import { turnDots } from './turn-dots.js'
+import { avatarStates, observeMotion } from './avatar-state.js'
 import { language, t, title, reason } from './i18n.js'
 import { clock, day } from './text.js'
 import { byId, h, span, box, icon, avatar, button, render } from './dom.js'
@@ -15,6 +18,9 @@ const ui = {
   data:null, error:null, rail:false, info:wide.matches, tab:'people', more:false,
   draw, closeSide, showInfo, openDialog, closeDialog
 }
+const motion = observeMotion()
+const avatars = avatarStates(draw)
+ui.states = avatars.states
 ui.outbox = outbox(draw)
 const dock = composer(ui)
 const panel = infoPanel(ui)
@@ -25,7 +31,7 @@ let logTree, logSignature
 // Settings drafts, clocks and unrelated group updates do not change the transcript.
 function messages(room) {
   const local = ui.outbox.forRoom(room.id).map(({client,error,accepted}) => [client,error,accepted])
-  const signature = JSON.stringify([room.id, room.seq, room.log, room.people, room.pending, local])
+  const signature = JSON.stringify([room.id, room.seq, room.log, room.people, room.pending, local, [...ui.states]])
   if (logSignature !== signature) {
     logTree = transcript(ui, empty)
     logSignature = signature
@@ -52,6 +58,7 @@ function connect() {
 function receive(msg) {
   if (msg.room || msg.error) clearTimeout(connectionTimer)
   if (msg.room) {
+    avatars.update(msg)
     ui.data = msg
     if (ui.error?.code === 'no_response' || !app.querySelector('#chat')) ui.error = null
   }
@@ -117,11 +124,12 @@ function groupRow(g) {
   const last = g.last
   const when = last && day(last.at)
   const who = last?.kind === 'owner' ? t('me') : last?.tag
+  const round = room.id === g.id ? ui.data.round : null
+  const waiting = ['host','queued'].includes(round?.current?.state)
   let line = t(g.n ? 'no_messages' : 'no_people')
   if (g.n && last) line = t('last_line', {who, text:last.text.replace(/\s+/g,' ')})
   if (g.live) {
     const tag = g.current
-    const round = room.id === g.id ? ui.data.round : null
     if (g.needs) line = t('approval',{tag})
     else if (round?.selecting) line = t('picking') + '…'
     else if (!tag) line = t('inProgress')
@@ -138,7 +146,8 @@ function groupRow(g) {
   }, avatar(name), span('grow',
     span('rowline', h('b', {class:'grow clip'}, name),
       last && h('time', {}, when[0] === 'today' ? clock(last.at) : t(...when))),
-    span('line2', g.live && !g.needs && span('spin'), span(g.needs ? 'badge attn clip' : 'clip', line))))
+    span('line2', span(g.needs ? 'badge attn clip' : 'clip', line))),
+    g.live && !g.needs && !waiting && turnDots)
 }
 
 function rail() {
@@ -202,7 +211,7 @@ function empty(room) {
     h('p', {}, t(none ? 'firstMemberHint' : 'firstMessageHint')),
     none ? button('inviteMembers','plus',e => openDialog('inviteMembers',e.currentTarget),'primary')
       : box('ideas',room.people.map(b => h('button',{key:b.key,onclick:() => ui.mention(b.tag)},
-        avatar(b.name,b.key,'sm'), '@' + b.tag))),
+        botAvatar(b,24), '@' + b.tag))),
     none && box('steps',t('steps')))
 }
 
@@ -222,6 +231,7 @@ function draw() {
     panel(),
     overlay && h('div',{key:'scrim',class:'scrim',onclick:() => closeSide()})
   ])
+  motion()
   ui.observeInput()
   if (ui.dialog) render(modal, dialogContent(ui))
   else if (modal.childNodes.length) render(modal, [])

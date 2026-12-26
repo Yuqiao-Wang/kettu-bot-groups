@@ -1,6 +1,8 @@
+import { botAvatar } from './bot-avatar.js'
+import { turnDots } from './turn-dots.js'
 import { t, tagList, reason, computer } from './i18n.js'
 import { atCursor, rankMentions, editingMention, recipients, elapsed, turnStates } from './text.js'
-import { h, span, box, button, avatar, icon, byId, render } from './dom.js'
+import { h, span, box, button, icon, byId, render } from './dom.js'
 import { rememberScroll } from './chat.js'
 
 function roundStrip(ui) {
@@ -14,8 +16,8 @@ function roundStrip(ui) {
     const style = current ? (status === 'needs' ? 'needs' : 'working') :
       status === 'unfinishedState' ? 'failed' : ''
     chips.push(h('span', {key:tag,class:'chip ' + style},
-      avatar(person?.name || tag,person?.key,'xs'), span('clip',tag),
-      working && span('spin'), t(status),
+      botAvatar(person || {name:tag},18), span('clip',tag),
+      current && (working || status === 'sending') && turnDots, t(status),
       working && h('time',{id:'elapsed'},elapsed(round.current.since))))
   }
   const label = !round ? t('waiting',{n:room.pending.length}) :
@@ -109,7 +111,7 @@ export function composer(ui) {
   function choices() {
     if (!menu || menu.room !== room().id) return []
     const list = room().people.map(b => ({
-      key:b.key, name:b.name, tag:b.tag, description:computer(b) + (b.role ? ' · ' + b.role : '')
+      ...b, description:computer(b) + (b.role ? ' · ' + b.role : '')
     }))
     list.push({all:true, key:'all', name:'@' + t('allTag'), tag:t('allTag'), description:t('allHint')})
     return rankMentions(list, menu.query)
@@ -123,7 +125,7 @@ export function composer(ui) {
       items.length ? items.map((item,i) => h('button',{
         key:item.key, type:'button', role:'option','aria-selected':String(i === active),
         onmousedown:e => e.preventDefault(), onclick:() => insert(item.tag,menu)
-      }, item.all ? span('avatar sm',icon('users')) : avatar(item.name,item.key,'sm'),
+      }, item.all ? span('avatar sm',icon('users')) : botAvatar(item,24),
       span('grow', span('clip',item.name + (item.all ? '' : ' @' + item.tag)),
         h('small',{class:'clip'},item.description)))) : box('note',t('noMatch')))
   }

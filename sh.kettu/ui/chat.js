@@ -1,6 +1,7 @@
+import { botAvatar } from './bot-avatar.js'
 import { t, eventText, reason } from './i18n.js'
 import { day, clock, markdown, highlights } from './text.js'
-import { h, span, box, icon, button, avatar, byId } from './dom.js'
+import { h, span, box, icon, button, byId } from './dom.js'
 
 // Client IDs remain stable across retries and room changes.
 export function outbox(draw) {
@@ -70,11 +71,11 @@ function mine(ui, m, tags, key) {
       m.error && button('retry','reload',() => ui.outbox.retry(m),'line sm')))
 }
 
-function reply(ui, m, person, tags, key) {
+function reply(ui, m, person, tags, key, state) {
   const name = m.who || person?.name || m.tag
   const remote = person && person.host !== 'local'
   return h('article', {key,class:'msg'},
-    avatar(name,person?.key),
+    botAvatar(person || {name},32,state),
     box('grow',
       m.re && box('thread',icon('reply',13),span('',prose(highlights(t(m.re.kind, m.re),tags)))),
       box('who',h('b',{},name),span('','@' + m.tag),
@@ -94,6 +95,8 @@ export function transcript(ui, empty) {
   if (!messages.length || messages.every(m => m.e === 'joined')) return empty(room)
   const people = new Map(room.people.map(b => [b.tag,b]))
   const tags = new Set(people.keys())
+  const latest = new Map()
+  for (const m of room.log) if (m.kind === 'bot') latest.set(m.tag,m)
   const rows = []
   let previous
   for (const m of messages) {
@@ -105,7 +108,11 @@ export function transcript(ui, empty) {
     const key = m.client ? 'c-' + m.client : 'm-' + m.id
     if (m.kind === 'system') rows.push(system(ui,m,people.get(m.a?.tag),key))
     else if (m.kind === 'owner') rows.push(mine(ui,m,tags,key))
-    else rows.push(reply(ui,m,people.get(m.tag),tags,key))
+    else {
+      const live = ui.states.get(m.tag)
+      const state = latest.get(m.tag) === m && live !== 'paused' ? live : 'idle'
+      rows.push(reply(ui,m,people.get(m.tag),tags,key,state))
+    }
   }
   const scroll = e => {
     following = bottom(e.currentTarget)

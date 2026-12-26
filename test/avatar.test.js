@@ -1,9 +1,11 @@
+import { avatarStates, expression } from '../sh.kettu/ui/avatar-state.js'
+import { transcript } from '../sh.kettu/ui/chat.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { BOT_FIGURES } from '../sh.kettu/ui/bot-figures.js'
 import { botAvatar } from '../sh.kettu/ui/bot-avatar.js'
-import { chase } from '../sh.kettu/ui/turn-dots.js'
+import { chase, dotClock } from '../sh.kettu/ui/turn-dots.js'
 
 const css = readFileSync('sh.kettu/ui/bot-avatar.css', 'utf8')
 const rabbit = {name:'Ada', avatar:{kind:'preset',preset:'rabbit',palette:'indigo'}}
@@ -69,4 +71,102 @@ test('chase matches Kettu 0.1.108 sampleDotOpacities snapshots in row-major orde
   assert.deepEqual(chase(240), [.51,.76,1,.27,null,.22,.22,.22,.22])
   assert.deepEqual(chase(775), [.22,.22,.22,.22,null,.22,.89,.64,.4])
   assert.deepEqual(chase(960),chase(0))
+})
+
+test('only the current Bot acts, and availability takes precedence', () => {
+  const bot = {tag:'ada'}
+  for (const [state,expected] of Object.entries({
+    sending:'working', working:'working', needs:'needs', queued:'idle', host:'idle'
+  })) {
+    const current = {tag:'ada',state}
+    assert.equal(expression(bot,current),expected)
+    assert.equal(expression({...bot,state:'offline'},current),'idle')
+    assert.equal(expression({...bot,state:'gone'},current),'paused')
+    assert.equal(expression({tag:'ben'},current),'idle')
+  }
+})
+
+test('done lasts 1.8s without resetting on refresh and can be interrupted by another turn', ctx => {
+  ctx.mock.timers.enable({apis:['setTimeout']})
+  let draws = 0
+  const {states,update} = avatarStates(() => draws++)
+  const room = {id:'home',seq:0,log:[],people:[{tag:'ada'}]}
+  const round = {current:{tag:'ada',state:'working'},failed:[]}
+  update({room,round})
+  update({room})
+  assert.equal(states.get('ada'),'done')
+  ctx.mock.timers.tick(1100)
+  update({room})
+  ctx.mock.timers.tick(699)
+  assert.equal(states.get('ada'),'done')
+  ctx.mock.timers.tick(1)
+  assert.equal(states.get('ada'),'idle')
+  assert.equal(draws,1)
+  update({room,round})
+  update({room})
+  update({room,round})
+  ctx.mock.timers.tick(2000)
+  assert.equal(states.get('ada'),'working')
+  assert.equal(draws,1)
+})
+
+test('stops, failures, host waits and switching groups never trigger done', () => {
+  const room = {id:'home',seq:3,log:[],people:[{tag:'ada'}]}
+  const round = {current:{tag:'ada',state:'working'},failed:[]}
+  const event = e => ({room:{...room,seq:4,log:[{id:4,kind:'system',e,a:{tag:'ada'}}]}})
+  for (const next of [event('unfinished'), event('stopped'), event('members_changed'), event('help_disabled'),
+    {room,done:'stop'}, {room,round:{failed:['ada']}}, {room:{...room,id:'other'}},
+    ...['host','queued'].map(state => ({room,round:{...round,current:{tag:'ada',state}}}))]) {
+    const {states,update} = avatarStates(() => {})
+    update({room,round})
+    update(next)
+    assert.equal(states.get('ada'),'idle',JSON.stringify(next))
+  }
+})
+
+test('only the latest message from the active Bot shares the live avatar state', () => {
+  const people = ['ada','ben'].map(tag => ({...rabbit,tag,host:'local'}))
+  const log = ['ada','ada','ben'].map((tag,id) => ({kind:'bot',tag,id,text:'ok',at:1}))
+  const tree = transcript({data:{room:{people,log}}, states:new Map([['ada','working']]),
+    outbox:{forRoom:() => []}})
+  const messages = tree.children[0].children.filter(c => c.tag === 'article')
+  assert.deepEqual(messages.map(m => m.children[0].children[0].attrs['data-state']),['idle','working','idle'])
+})
+
+test('chase freezes at the first frame for reduced motion and stops when hidden', ctx => {
+  ctx.mock.timers.enable({apis:['setInterval']})
+  const media = Object.assign(new EventTarget(), {matches:true})
+  globalThis.matchMedia = () => media
+  globalThis.document = Object.assign(new EventTarget(), {hidden:false})
+  ctx.after(() => {
+    delete globalThis.document
+    delete globalThis.matchMedia
+  })
+  let time = 0
+  ctx.mock.method(performance, 'now', () => time)
+  const grid = {children:Array.from({length:9}, () => ({style:{}}))}
+  const values = () => grid.children.map(cell => cell.style.opacity)
+  const advance = ms => { time += ms; ctx.mock.timers.tick(ms) }
+  const show = dotClock()
+  show(grid,true)
+  const initial = values()
+  assert.equal(initial[0],'0.999')
+  advance(480)
+  assert.deepEqual(values(),initial)
+  media.matches = false
+  media.dispatchEvent(new Event('change'))
+  advance(120)
+  const frame = values()
+  assert.equal(frame[1],'0.999')
+  document.hidden = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  advance(480)
+  assert.deepEqual(values(),frame)
+  document.hidden = false
+  document.dispatchEvent(new Event('visibilitychange'))
+  advance(120)
+  assert.equal(values()[2],'0.999')
+  show(grid,false)
+  advance(120)
+  assert.equal(values()[2],'0.999')
 })

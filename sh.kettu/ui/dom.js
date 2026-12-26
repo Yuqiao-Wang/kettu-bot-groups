@@ -38,20 +38,8 @@ export function button(label, glyph, onclick, cls = '', attrs = {}) {
   }, glyph && icon(glyph), !iconOnly && span('label', text))
 }
 
-function avatarColor(key) {
-  if (!key) return ''
-  let hash = 0
-  for (let i = 0; i < key.length; i++) {
-    hash = Math.imul(hash, 31) + key.charCodeAt(i)
-  }
-  const slot = (hash ^ (hash >>> 16)) & 3
-  return ' c' + (slot + 1)
-}
-
-export function avatar(name, key, size = '', state = '') {
-  const color = avatarColor(key)
-  const initial = Array.from(name || '?')[0].toUpperCase()
-  return span('avatar ' + size + color, initial, state && span('dot ' + state))
+export function avatar(name) {
+  return span('avatar', Array.from(name || '?')[0].toUpperCase())
 }
 
 // Reconcile siblings by stable IDs. Never reset an unchanged input, text node or selection.
