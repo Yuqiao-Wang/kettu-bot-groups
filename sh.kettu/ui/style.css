@@ -867,3 +867,6 @@ dialog [aria-live] { overflow: auto; max-height: 25dvh; }
   .log { padding-inline: .75rem; }
   .event { padding-left: 0; }
 }
+
+.group.unread b { font-weight: 700; }
+.badge.unread { background: var(--primary-from); color: var(--primary-foreground); }

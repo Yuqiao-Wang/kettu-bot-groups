@@ -81,7 +81,15 @@ function members(ui, draft) {
         onkeydown:e => { if (!e.isComposing && e.key === 'Enter') rename() }}),
       button('rename',null,rename,'line',{id:'rename', ...ops.attrs('rename'),
         disabled:ops.attrs('rename').disabled || (draft.title ?? title(room)).trim() === title(room)})),
-    ops.notice('rename'))
+    ops.notice('rename'),
+    box('sep'),
+    box('rowline wrap', ...['clear','delete'].map(type => {
+      const last = type === 'delete' && ui.data.groups.length === 1
+      return button(type,'trash',e => ui.openDialog(type,e.currentTarget),'danger sm',{
+        id:type,disabled:last || (type === 'clear' && !room.log.length),
+        title:last ? t('last_group') : null
+      })
+    })))
 }
 
 function memory(ui, draft) {

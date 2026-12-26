@@ -22,7 +22,7 @@ function page(ctx, type) {
   })
   const room = {id:'home',title:'Alpha',people:[ada],log:[],pending:[],memory:''}
   const ui = {
-    data:{room,hosts:[],bots:[ada],shared:[]}, states:new Map(), tab:'people', info:true, rail:true,
+    data:{room,groups:[room],hosts:[],bots:[ada],shared:[]}, states:new Map(), tab:'people', info:true, rail:true,
     dialog:type && {type,room:room.id,member:ada,query:'',name:''},
     draw() {}, closeDialog() { ui.dialog = null }, closeSide() { ui.info = false },
     mention:ctx.mock.fn(), openDialog:ctx.mock.fn()
@@ -421,3 +421,16 @@ test('refresh and group switches ignore overlapping actions and unrelated replie
   assert.ok(ops.receive({room:{id:'other'}}))
   assert.equal(ops.attrs('pick').disabled, false)
 })
+
+for (const type of ['clear','delete']) {
+  test(type + ' confirmation names the group and cancel sends nothing', ctx => {
+    const {ui,dialog,sent} = page(ctx,type)
+    assert.match(text(dialog()),/Alpha/)
+    click(button(dialog(),t('cancel')))
+    assert.equal(ui.dialog,null)
+    assert.deepEqual(sent,[])
+    ui.dialog = {type,room:'home'}
+    click(button(dialog(),t(type)))
+    assert.deepEqual(sent,[{type,room:'home',confirmed:true}])
+  })
+}

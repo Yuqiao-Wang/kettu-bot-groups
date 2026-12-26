@@ -140,7 +140,7 @@ function groupRow(g) {
     else line = t('working',{tag}) + '…'
   }
   return h('button', {
-    key:g.id, class:'group', title:name, ...ops.attrs('pick',g.id), 'aria-current':String(g.id === room.id),
+    key:g.id, class:g.unread ? 'group unread' : 'group', title:name, ...ops.attrs('pick',g.id), 'aria-current':String(g.id === room.id),
     onclick:() => {
       if (g.id !== room.id) ops.run('pick', [{type:'pick', id:g.id}], '', () => { ui.rail = false })
       else if (ui.rail) closeSide()
@@ -149,6 +149,7 @@ function groupRow(g) {
     span('rowline', h('b', {class:'grow clip'}, name),
       last && h('time', {}, when[0] === 'today' ? clock(last.at) : t(...when))),
     span('line2', span(g.needs ? 'badge attn clip' : 'clip', line))),
+    g.unread > 0 && h('span',{class:'badge unread','aria-label':t('unread',{n:g.unread})},g.unread),
     g.live && !g.needs && !waiting && turnDots)
 }
 
@@ -238,7 +239,22 @@ function draw() {
   if (ui.dialog) render(modal, dialogContent(ui))
   else if (modal.childNodes.length) render(modal, [])
   restore()
+  if (!overlay && !ui.dialog) acknowledgeVisible()
 }
+
+let acknowledged
+function acknowledgeVisible() {
+  const room = ui.data?.room
+  if (!room || document.hidden || ui.dialog || ui.rail || (ui.info && !wide.matches)) return
+  if (!ui.data.groups.find(g => g.id === room.id)?.unread) return
+  const id = room.id + '/' + room.seq
+  if (id === acknowledged) return
+  try {
+    kettu.postMessage({type:'seen',room:room.id,seq:room.seq})
+    acknowledged = id
+  } catch { /* Try again on the next render. */ }
+}
+document.addEventListener('visibilitychange',acknowledgeVisible)
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && modal.open && !e.isComposing) {

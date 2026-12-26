@@ -1,5 +1,5 @@
 import { botAvatar } from './bot-avatar.js'
-import { t, reason } from './i18n.js'
+import { t, reason, title } from './i18n.js'
 import { h, span, box, button, icon } from './dom.js'
 import { toggle } from './panel.js'
 
@@ -118,6 +118,10 @@ export function dialogContent(ui) {
         onkeydown:e => { if (e.key === 'Enter' && !e.isComposing) create() }})
     ]
     footer = [cancel,button('createButton',null,create,'primary',ops.attrs('dialog'))]
+  } else if (type === 'clear' || type === 'delete') {
+    body = h('p',{class:'note'},t(type+'Hint',{name:title(data.room)}) + ' ' + t('late'))
+    footer = [cancel,button(type,'trash',() => run({type,confirmed:true},'',true),
+      'danger line',ops.attrs('dialog'))]
   } else if (type === 'remove') {
     body = h('p',{class:'note'},t('removeHint',{tag:member.tag}))
     footer = [cancel,button('remove','trash',() => run({type:'remove',key:member.key},'',true),

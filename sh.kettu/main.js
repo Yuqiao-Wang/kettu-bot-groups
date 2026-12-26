@@ -17,6 +17,9 @@ const available=()=>roster.concat(peers.flatMap(p=>p.bots))
 const validKey=s=>typeof s==='string' && /^[a-f0-9]{24}$/i.test(s)
 // Each entry pairs Chinese and English. Only values supplied by the caller are interpolated.
 const messages = {
+  confirm_required: ['请先确认操作。','Confirm this action first.'],
+  last_group: ['至少保留一个群聊。','Keep at least one group.'],
+  unread: ['{n} 条未读','{n} unread'],
   message: ['消息', 'Message'],
   placeholder: ['发消息；输入 @ 点名成员，不点名则自动选择', 'Message the group. Type @ to mention, or let the group pick'],
   quota: ['成员：{tags}。发给 Bot 会使用模型额度。', 'Members: {tags}. Sending to Bots uses model quota.'],
@@ -133,6 +136,7 @@ function enqueue(fn) {
             rooms.push(room)
           }
           db = {...index, rooms}
+          await updateBadge()
         }
       } catch {
         throw problem('storage_read')
@@ -142,6 +146,20 @@ function enqueue(fn) {
   })
   serial=task.catch(()=>{})
   return task
+}
+function unread(r) {
+  return r.log.filter(m => m.kind === 'bot' && m.id > (r.seen ?? r.seq)).length
+}
+async function updateBadge() {
+  const count = db.rooms.reduce((n,r) => n + unread(r), 0)
+  await kettu.call('ui.setBadge','room',count || null).catch(() => {})
+}
+async function markSeen(r, seq) {
+  if (!Number.isSafeInteger(seq) || seq > r.seq || seq <= (r.seen ?? r.seq) || !unread(r)) return
+  r.seen = seq
+  await persist()
+  await publish({sync:true})
+  await kettu.call('views.refresh',{view:'groups'}).catch(() => {})
 }
 async function persist() {
   try {
@@ -156,6 +174,7 @@ async function persist() {
       await kettu.call('storage.set',STORE,index)
       saved.set(STORE,value)
     }
+    await updateBadge()
   }catch(e){saved.clear();db=null;throw problem('storage_write')}
 }
 function schedule(){
@@ -243,6 +262,7 @@ async function refreshHosts(){
   } catch { hosts=[];peers=[];warning ||= {code:'hosts_unavailable', a:{}} }
 }
 function say(r,who,text,tag='',kind='bot') {
+  if (kind === 'bot') r.seen ??= r.seq
   r.log.push({id:++r.seq,at:now(),who,text:cap(text,3200),tag,kind})
   while (r.log.length > 160 || r.log.reduce((n, m) => n + m.text.length, 0) > 48000) {
     const removed = r.log.shift()
@@ -287,7 +307,7 @@ function memberState(b) {
 function viewRoom(r) {
   const directory = new Map(available().map(b => [b.key, b.avatar]))
   return {
-    id: r.id, title: r.title, log: r.log, memory: r.memory, memoryAt: r.memoryAt ?? null,
+    id: r.id, title: r.title, seen:r.seen ?? r.seq, log: r.log, memory: r.memory, memoryAt: r.memoryAt ?? null,
     people: r.people.map(b => ({
       ...b, canAsk: !!b.canAsk, state: memberState(b),
       avatar: directory.has(b.key) ? directory.get(b.key) : portableAvatar(b.avatar)
@@ -334,7 +354,7 @@ function groupSummary(r) {
   const m = lastMessage(r)
   const current = viewRound(r)?.current
   return {
-    id: r.id, title: r.title, n: r.people.length, live: !!r.active,
+    id: r.id, title: r.title, unread:unread(r), n: r.people.length, live: !!r.active,
     needs: current?.state === 'needs', current: current?.tag || null,
     last: m && { tag: m.tag, kind: m.kind, text: m.text, at: m.at }
   }
@@ -799,7 +819,34 @@ async function ui({view,message:m,frame}){
     db.selected=m.id;return commit()
   }
   requireInput(m.room===r.id,'switched')
-  if(m.type==='create'){
+  if (m.type === 'seen') return markSeen(r,m.seq)
+  if (m.type === 'clear' || m.type === 'delete') {
+    requireInput(m.confirmed === true, 'confirm_required')
+    if (m.type === 'delete') {
+      requireInput(db.rooms.length > 1, 'last_group')
+      const previous = db.rooms
+      db.rooms = db.rooms.filter(room => room !== r)
+      db.selected = db.rooms[0].id
+      // Remove the reference first so an interrupted write cannot break startup.
+      await persist()
+      try {
+        await kettu.call('storage.delete', STORE+'-'+r.id)
+        saved.delete(r.id)
+      } catch {
+        db.rooms = previous
+        db.selected = r.id
+        await persist()
+        throw problem('storage_write')
+      }
+    } else {
+      end(r)
+      r.pending = []
+      const ids = r.log.filter(m => m.client).map(m => m.client)
+      r.recentClients = [...(r.recentClients || []), ...ids].slice(-160)
+      r.log = []
+      r.seen = r.seq
+    }
+  }else if(m.type==='create'){
     const name=cap(m.title,32);requireInput(name,'name_required')
     requireInput(db.rooms.length<20,'group_limit')
     const room=rec(await uid(),name)
@@ -989,6 +1036,7 @@ function groupRow(r, locale) {
     actions:[{id:'read', label:t(locale, 'read'), open:openView('history', r.id)}]
   }
   if (round) row.badges = [statusBadge(round, locale)]
+  if (unread(r)) (row.badges ||= []).push({text:t(locale,'unread',{n:unread(r)}),tone:'info'})
   if (last) row.end = shortTime(last.at, locale)
   return row
 }
@@ -1014,13 +1062,14 @@ function composeView(r, locale) {
     submit:{id:'send', label:t(locale, 'send'), primary:true, disabled}
   }
 }
-kettu.on('view.data', ({view, params, locale}) => nativeRequest(locale, () => {
+kettu.on('view.data', ({view, params, locale}) => nativeRequest(locale, async () => {
   if (view === 'groups') return {
     rows:db.rooms.map(r => groupRow(r, locale)),
     empty:{title:t(locale, 'no_groups'), description:t(locale, 'create_hint')}
   }
   const r = byId(params?.group || db.selected)
   requireInput(r, 'missing_group')
+  if (view === 'history') await markSeen(r,r.seq)
   return view === 'compose' ? composeView(r, locale) : historyView(r, locale)
 }))
 kettu.on('view.action', ({view, action, params, values, locale}) => nativeRequest(locale, async () => {

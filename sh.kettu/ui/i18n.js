@@ -1,5 +1,12 @@
 // Each key has a Chinese and an English template. Keep script codes in sync.
 export const messages = {
+  confirm_required: ['请先确认操作。','Confirm this action first.'],
+  last_group: ['至少保留一个群聊。','Keep at least one group.'],
+  unread: ['{n} 条未读','{n} unread'],
+  clear: ['清空聊天记录','Clear history'],
+  delete: ['删除群聊','Delete group'],
+  clearHint: ['清空「{name}」的所有消息并停止排队和当前讨论？成员和群笔记会保留。此操作无法撤销。','Clear every message in “{name}” and stop current and queued rounds? Members and notes will stay. This cannot be undone.'],
+  deleteHint: ['删除「{name}」及其消息、成员设置和笔记？此操作无法撤销。','Delete “{name}” with its messages, membership settings and notes? This cannot be undone.'],
   message: ['消息', 'Message'],
   placeholder: ['发消息；输入 @ 点名成员，不点名则自动选择', 'Message the group. Type @ to mention, or let the group pick'],
   send: ['发送', 'Send'],
