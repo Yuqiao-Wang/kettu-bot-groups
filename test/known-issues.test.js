@@ -254,7 +254,7 @@ test('a successful sync clears the roster warning', async () => {
   assert.ok(!page.warning, 'sync still displays ' + page.warning?.code)
 })
 
-test('native compose dispatches before returning', {todo:'Q14 delayed dispatch'}, async () => {
+test('native compose dispatches before returning', async () => {
   const w = world()
   await w.invite()
   const result = await w.plugin.hook('view.action',{

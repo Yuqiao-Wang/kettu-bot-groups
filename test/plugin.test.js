@@ -480,7 +480,7 @@ function submit(w, locale, text, group = 'home', action = 'send') {
 
 for (const locale of ['zh-CN','en-GB']) {
   const zh = locale === 'zh-CN'
-  test('compose explains missing members, lists handles and preserves delayed dispatch in ' + locale, async () => {
+  test('compose explains missing members, lists handles and dispatches immediately in ' + locale, async () => {
     const w = world()
     const empty = await view(w, 'compose', locale)
     assert.ok(empty.submit.disabled)
@@ -510,9 +510,9 @@ for (const locale of ['zh-CN','en-GB']) {
     const result = await submit(w, locale, text)
     assert.equal(result.notice, zh ? '已发送' : 'Sent')
     assert.deepEqual(result.open, {view:'history', params:{group:'home'}})
-    assert.equal(w.state.handoffs.length, 0)
-    assert.deepEqual(w.last().room.pending, [w.last().room.log.at(-1).id])
-    assert.equal(w.last().room.log.at(-1).text, text)
+    assert.equal(w.state.handoffs.length, 1)
+    assert.deepEqual(w.last().room.pending, [])
+    assert.equal(w.last().room.log.find(m => m.kind === 'owner').text, text)
     await w.plugin.advance(3600)
     assert.equal(w.state.handoffs.length, 1)
     assert.equal(w.state.handoffs[0].bot, 'b')
@@ -529,7 +529,7 @@ for (const locale of ['zh-CN','en-GB']) {
       zh ? '找不到 @ghost，请从列表里选' : 'No member @ghost. Pick one from the list')
     assert.ok((await submit(w, locale, '@' + 'a'.repeat(1700))).error.length <= 300)
     assert.ok(w.last().room.log.every(m => m.kind === 'system'))
-    for (let i = 0; i < 8; i++) assert.ok((await submit(w, locale, '@ada hi')).notice)
+    for (let i = 0; i < 9; i++) assert.ok((await submit(w, locale, '@ada hi ' + i)).notice)
     assert.match((await submit(w, locale, '@ada hi')).error, zh ? /待处理消息过多/ : /queue is full/)
     assert.equal(w.last().room.pending.length, 8)
   })
@@ -915,4 +915,16 @@ test('serving a peer does not consume a local avatar change before the page sync
     assert.equal(w.plugin.posted.length,count+1,op)
     assert.deepEqual(page.room.people[0].avatar,avatar)
   }
+})
+
+test('a native double tap only posts once, but a deliberate repeat is allowed', async () => {
+  const w = world()
+  await w.invite()
+  const post = () => submit(w, 'en', '@ben hello')
+  assert.deepEqual(await post(), await post())
+  const count = () => w.room().log.filter(m => m.kind === 'owner').length
+  assert.equal(count(), 1)
+  w.plugin.clock.now += 2100
+  await post()
+  assert.equal(count(), 2)
 })

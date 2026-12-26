@@ -1027,6 +1027,9 @@ kettu.on('view.action', ({view, action, params, values, locale}) => nativeReques
   if (view !== 'compose' || action !== 'send') return {error:t(locale, 'reopen')}
   const r = byId(params?.group)
   if (!r) return {error:t(locale, 'missing_group')}
+  const sent = {notice:t(locale, 'sent'), open:openView('history', r.id)}
+  const text = cap(values?.text,1800)
+  if (r.log.some(m => m.native && m.text === text && now() - m.at < 2000)) return sent
   let input
   try {
     input = messageInput(r, values?.text)
@@ -1035,9 +1038,11 @@ kettu.on('view.action', ({view, action, params, values, locale}) => nativeReques
     return {error:cap(t(locale, e.problem.code, e.problem.a), 300)}
   }
   say(r, '我', input.text, '', 'owner')
+  r.log.at(-1).native = true
   r.pending.push({...input, seq:r.seq})
   await commit()
-  return {notice:t(locale, 'sent'), open:openView('history', r.id)}
+  if (!r.active) await begin(r)
+  return sent
 }))
 // Optional main-chat tool. The caller cannot supply its own Bot identity.
 // A group must explicitly allow that member to post. Only the proposed public question travels.
