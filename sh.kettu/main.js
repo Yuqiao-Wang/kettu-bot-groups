@@ -18,7 +18,7 @@ const validKey=s=>typeof s==='string' && /^[a-f0-9]{24}$/i.test(s)
 const messages = {
   message: ['消息', 'Message'],
   placeholder: ['发消息；输入 @ 点名成员，不点名则自动选择', 'Message the group. Type @ to mention, or let the group pick'],
-  quota: ['发给 Bot 会使用模型额度。', 'Sending to Bots uses model quota.'],
+  quota: ['成员：{tags}。发给 Bot 会使用模型额度。', 'Members: {tags}. Sending to Bots uses model quota.'],
   send: ['发送', 'Send'],
   sent: ['已发送', 'Sent'],
   reopen: ['操作不可用。请重新打开发消息表单。', 'This action is unavailable. Reopen the message form.'],
@@ -29,7 +29,7 @@ const messages = {
   default_group: ['我的群聊', 'My group'],
   members: ['{n} 位成员', '{n} members'],
   one_member: ['1 位成员', '1 member'],
-  me: ['我', 'Me'],
+  me: ['我', 'You'],
   yesterday: ['昨天', 'Yesterday'],
   date: ['{month}月{day}日', '{month}/{day}'],
   live: ['进行中', 'In progress'],
@@ -417,7 +417,7 @@ function failed(r, error) {
   const tag = a.job.tag
   const reason = error.problem?.code || 'raw'
   const args = { tag, reason }
-  if (reason === 'raw') args.detail = (error.message || String(error)).slice(0, 3200)
+  if (reason === 'raw') args.detail = (error.message || String(error)).slice(0, 300)
   system(r, 'unfinished', args, '@' + tag + ' · ' + cap(error.message, 160))
   a.failed ||= []
   a.failed.push(tag)
@@ -778,9 +778,9 @@ function statusRow(r, round, locale) {
 function historyRow(r, m, locale) {
   const id = 'm' + m.id
   if (m.kind === 'system') {
-    const failure = ['unfinished','route_timeout','no_match','not_forwarded'].includes(m.e)
+    const failure = m.e === 'unfinished'
     const title = m.e && Object.hasOwn(messages, m.e) ? eventText(locale, m.e, m.a) : m.text
-    const row = { id, icon:failure ? 'alert' : 'info', title:cap(title, 200) }
+    const row = { id, icon:failure || m.e === 'no_match' ? 'alert' : 'info', title:cap(title, 200) }
     if (failure) row.badges = [{text:t(locale, 'incomplete'), tone:'danger'}]
     return row
   }
@@ -818,7 +818,10 @@ function groupRow(r, locale) {
   const round = viewRound(r)
   const last = lastMessage(r)
   let subtitle = t(locale, 'no_messages')
-  if (round) subtitle = statusTitle(round, locale) + '…'
+  if (round) {
+    const moving = round.selecting || ['working','sending'].includes(round.current?.state)
+    subtitle = statusTitle(round, locale) + (moving ? '…' : '')
+  }
   else if (!r.people.length) subtitle = t(locale, 'no_people')
   else if (last) {
     const who = last.kind === 'owner' ? t(locale, 'me') : last.who || last.tag
@@ -834,15 +837,17 @@ function groupRow(r, locale) {
 }
 function composeView(r, locale) {
   const disabled = !r.people.length
-  let description = t(locale, disabled ? 'no_members' : 'quota')
+  const limit = 300 - t(locale, 'quota', {tags:''}).length
+  let tags = ''
   for (const b of r.people) {
-    const handle = ' @' + b.tag
-    if (description.length + handle.length > 299) {
-      description += '…'
+    const next = (tags ? tags + ' ' : '') + '@' + b.tag
+    if (next.length >= limit) {
+      tags += '…'
       break
     }
-    description += handle
+    tags = next
   }
+  const description = disabled ? t(locale, 'no_members') : t(locale, 'quota', {tags})
   return {
     scope:[groupTitle(r, locale)],
     fields:[{

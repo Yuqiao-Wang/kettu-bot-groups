@@ -259,6 +259,10 @@ test('send rejection identifies the client, and uncoded tool failures keep their
   const failure = (await w.send('@ada hello')).room.log.at(-1)
   assert.equal(failure.e, 'unfinished')
   assert.deepEqual(failure.a, {tag:'ada', reason:'raw', detail:w.state.refusal})
+  w.state.refusal = 'x'.repeat(300) + 'private tail'
+  await w.send('@ada again', 'second')
+  const saved = w.plugin.storage.get('groups-v3-home').log.at(-1)
+  assert.equal(saved.a.detail, 'x'.repeat(300))
 })
 
 function view(w, id, locale, group = 'home') {
@@ -323,7 +327,7 @@ for (const locale of ['zh-CN','en-US']) {
     assert.equal(status.subtitle, zh ? '你点名 · ben 排队中' : 'Mentioned · ben is queued')
     assert.equal(status.badges[0].text, zh ? '进行中' : 'In progress')
     assert.equal(owner.icon, 'user')
-    assert.equal(owner.title, zh ? '我' : 'Me')
+    assert.equal(owner.title, zh ? '我' : 'You')
     assert.equal(owner.subtitle, '@ada @ben hello')
     assert.equal(owner.end, '09:05')
     assert.equal(join.icon, 'info')
@@ -404,6 +408,10 @@ test('all events and failure reasons render in both languages through history', 
     assert.match(zh[i].title, /\p{Script=Han}/u)
     assert.doesNotMatch(en[i].title, /原文|\p{Script=Han}|undefined|\{\w+\}/u)
     assert.match(en[i].title, /[a-z]/i)
+    for (const row of [zh[i], en[i]]) {
+      assert.equal(row.icon, ['unfinished','no_match'].includes(code) ? 'alert' : 'info')
+      if (code !== 'unfinished') assert.equal(row.badges, undefined)
+    }
     if (code === 'unfinished') {
       assert.match(en[i].title, /^@ada did not finish: .+/)
       assert.equal(zh[i].badges[0].tone, 'danger')
@@ -457,10 +465,11 @@ for (const locale of ['zh-TW','en']) {
     assert.equal(live.actions[0].label, zh ? '进入' : 'Open')
     w.state.status = 'waiting_user'
     await w.wake()
+    assert.equal((await groups()).rows[0].subtitle, zh ? 'ada 等你确认' : 'ada needs you')
     assert.equal((await groups()).rows[0].badges[0].text, zh ? '等你确认' : 'Needs you')
     await w.ui('stop', {token:w.last().round.token})
     const stopped = (await groups()).rows[0]
-    assert.equal(stopped.subtitle, zh ? '我：@ada hi' : 'Me: @ada hi')
+    assert.equal(stopped.subtitle, zh ? '我：@ada hi' : 'You: @ada hi')
     assert.equal(stopped.badges, undefined)
     await w.send('@ben hi','second')
     w.state.status = 'delivered'
@@ -519,7 +528,8 @@ for (const locale of ['zh-CN','en-GB']) {
     assert.equal(field.label, zh ? '消息' : 'Message')
     assert.ok(field.lines >= 2 && field.lines <= 20)
     assert.equal(field.maxLength, 1800)
-    assert.match(field.description, /@ada.*@ben/)
+    assert.equal(field.description, zh ? '成员：@ada @ben。发给 Bot 会使用模型额度。'
+      : 'Members: @ada @ben. Sending to Bots uses model quota.')
     assert.match(field.description, zh ? /模型额度/ : /model quota/)
     assert.match(field.placeholder, /@/)
     assert.equal(form.submit.label, zh ? '发送' : 'Send')
@@ -565,7 +575,7 @@ test('longest member lists keep full handles and quota text within view limits',
     const field = (await view(w,'compose',locale)).fields[0]
     assert.ok(field.description.length <= 300)
     assert.match(field.description, /模型额度|model quota/)
-    assert.match(field.description, /…$/)
+    assert.match(field.description, /…[。.]/)
     for (const tag of field.description.match(/@\w+/g)) assert.equal(tag.length, 33)
   }
   await w.send('@all hi')
