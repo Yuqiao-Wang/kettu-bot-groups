@@ -1,0 +1,11 @@
+{
+  "language": "zh-CN",
+  "name": "Bot 群聊",
+  "description": "本机和配对电脑上的 Bot 群聊：按职责分派、点名、共享群记忆。",
+  "locales": {
+    "en": {
+      "name": "Bot Groups",
+      "description": "Group chats with Kettu Bots on this and paired computers."
+    }
+  }
+}

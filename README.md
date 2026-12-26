@@ -1,6 +1,6 @@
 # Kettu Bot Groups · Bot 群聊
 
-**0.4.0 · Kettu ≥ 0.1.108** · [English](#english) · [手动验证 / Manual checks](#verification)
+**0.4.1 · Kettu ≥ 0.1.108** · [English](#english) · [手动验证 / Manual checks](#verification)
 
 把本机和配对电脑上的 Kettu Bot 邀请到同一个群。群主可以按职责分派问题、点名成员、维护群笔记。成员可以公开向同事求助。插件使用 Kettu 的配对通道，无需另设服务器。
 
