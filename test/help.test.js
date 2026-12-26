@@ -170,3 +170,11 @@ test('a silent computer times out at 8.5 seconds and releases the timer', async 
   await rejected
   assert.equal(w.plugin.pendingTimers(), 0)
 })
+
+test('tool diagnostics are readable in Chinese and English', async () => {
+  const w = await authorized()
+  for (const request of [() => w.help(post,'other'),() => w.help({...post,to:'ada'}),() => w.help(read('bad')),
+    () => w.help({...post,group:'other'}),() => w.help({...post,host:'other'})]) {
+    await assert.rejects(request(),error => /\p{Script=Han}/u.test(error.message) && /[a-z]{4,}/i.test(error.message))
+  }
+})

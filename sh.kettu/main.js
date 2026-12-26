@@ -1320,11 +1320,12 @@ kettu.on('view.action', ({view, action, params, values, row, locale}) => nativeR
 // A group must explicitly allow that member to post. Only the proposed public question travels.
 const replies=new Map()
 async function callerBot(session){
-  check(typeof session==='string'&&session,'只能在已加入群聊的 Bot 个人会话中使用。')
+  check(typeof session==='string'&&session,'只能在已加入群聊的 Bot 个人会话中使用。 Use a group member’s personal Bot chat.')
   const {bots}=await tool('list_bots',{})
-  const matches=bots.filter(b=>!b.external&&!b.service&&!b.collab?.private&&!b.paused&&b.status!=='paused'&&
+  check(Array.isArray(bots),'无法读取 Bot 清单。 Cannot read the Bot list.')
+  const matches=bots.filter(b=>b && !b.external&&!b.service&&!b.collab?.private&&!b.paused&&b.status!=='paused'&&
     (b.mainSessionId===session||b.chats?.some(c=>c.sessionId===session&&!c.archived&&['user','main'].includes(c.kind))))
-  check(matches.length===1,'无法确认当前会话的 Bot 身份。群聊工作任务请在发言末行直接 @ 成员。')
+  check(matches.length===1,'无法确认当前会话的 Bot 身份。群聊工作任务请在发言末行直接 @ 成员。 Bot identity unknown. In a task, mention a member on the last line.')
   return matches[0].id
 }
 async function serveHelp(host,id,p){
@@ -1332,21 +1333,21 @@ async function serveHelp(host,id,p){
   const groups=db.rooms.filter(r=>r.people.some(b=>b.key===key&&b.canAsk))
   if(p.op==='list')return groups.map(g=>({group:g.id,name:g.title,people:peopleInfo(g),notes:clip(g.memory,800)}))
   const g=groups.find(x=>x.id===p.group)
-  check(g,'当前成员没有该群的主动求助权限。')
+  check(g,'当前成员没有该群的主动求助权限。 This member cannot ask this group for help.')
   const b=g.people.find(x=>x.key===key)
   if(p.op==='read'){
     const first=g.log.find(m=>m.ticket===p.ticket&&m.author===key&&validKey(p.ticket))
-    check(first,'找不到该成员的求助记录。')
+    check(first,'找不到该成员的求助记录。 No request found for this member.')
     const active=g.active?.ticket===p.ticket||g.pending.some(q=>q.ticket===p.ticket)
     return {status:active?'pending':'closed',replies:g.log.filter(m=>m.thread===p.ticket).map(m=>[m.tag,m.text]).slice(-6)}
   }
-  check(p.op==='post','求助操作不支持')
+  check(p.op==='post','求助操作不支持。 Unsupported operation.')
   const to=cap(p.to,45).replace(/^@/,'').toLowerCase(),text=cap(p.text,900)
-  check(member(g,to)&&to!==b.tag&&text,'请选择群内另一位成员并填写公开问题。')
+  check(member(g,to)&&to!==b.tag&&text,'请选择群内另一位成员并填写公开问题。 Choose another member and enter a public question.')
   const last=g.log.filter(m=>m.author===key&&m.ticket&&now()-m.at<600000)
   const prev=last.find(m=>m.text==='@'+to+' '+text)
   if(prev)return {ticket:prev.ticket,status:'already_posted'}
-  check(last.length<4&&g.pending.length<8,'群内求助较多，请稍后再试。')
+  check(last.length<4&&g.pending.length<8,'群内求助较多，请稍后再试。 Too many requests. Try again later.')
   const ticket=await uid()
   say(g,b.name,'@'+to+' '+text,b.tag)
   Object.assign(g.log.at(-1),{ticket,author:key})
@@ -1359,7 +1360,7 @@ async function queryHost(host,id,p){
   let done
   const ack=new Promise(resolve=>{done=resolve})
   replies.set(key,{host,done})
-  const timeout=setTimeout(()=>done({error:'对方暂未响应，请稍后检查。'}),8500)
+  const timeout=setTimeout(()=>done({error:'对方暂未响应，请稍后检查。 No response. Check again later.'}),8500)
   try{
     await sendPeer(host,{op:'help',key,id,p})
     const msg=await ack
@@ -1386,6 +1387,6 @@ exports.group_help=async (input,{session})=>{
   const host=input.host
   const p={op:input.op,group:input.group,to:input.to,text:input.text,ticket:input.ticket}
   if(host===SELF)return JSON.stringify(await enqueue(()=>serveHelp(SELF,id,p)))
-  check(targets.includes(host),'该 Bot 未向目标电脑开放共享。')
+  check(targets.includes(host),'该 Bot 未向目标电脑开放共享。 This Bot is not shared with that computer.')
   return JSON.stringify(await queryHost(host,id,p))
 }
