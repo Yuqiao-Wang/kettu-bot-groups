@@ -227,3 +227,43 @@ test('a share remains revocable after unpairing', async () => {
   assert.deepEqual(B.last().shared, [])
   assert.deepEqual(B.plugin.storage.get('groups-v3').shared, [])
 })
+
+for (const stage of ['read','avatar','expiry']) {
+  test('shared poll checks the original job after a pending ' + stage, {timeout:2000}, async () => {
+    const held = Promise.withResolvers(), started = Promise.withResolvers()
+    let polling = false
+    const w = world({toolsCall:async ({name}) => {
+      if (polling && name === (stage === 'avatar' ? 'list_bots' : 'read_bot_work')) {
+        started.resolve()
+        await held.promise
+      }
+      if (name === 'list_bots') return {data:{bots:[{id:'r',handle:'rex'}]}}
+      if (name === 'handoff_to_bot') return {data:{requestId:'job'}}
+      return {data:{request:{id:'job',botId:'r',status:'delivered'},reply:'withheld'}}
+    }})
+    w.state.hosts = [{id:'A',name:'Desk',online:true}]
+    await w.ui('open')
+    const grant = on => w.ui('share',{host:'A',id:'r',on})
+    await grant(true)
+    await w.receive('A',ask(1))
+    polling = true
+    const poll = w.receive('A',{op:'poll',key:key(1)})
+    await started.promise
+    let revoked
+    try {
+      if (stage === 'expiry') w.plugin.clock.now += 1200000
+      else {
+        revoked = grant(false)
+        await new Promise(resolve => setImmediate(resolve))
+        assert.deepEqual(jobs(w),[], 'revocation must finish before the poll resumes')
+        await revoked
+        await grant(true)
+      }
+    } finally {
+      held.resolve()
+      await Promise.all([poll,revoked])
+    }
+    assert.deepEqual(sent(w),{op:'answer',key:key(1),status:'error'})
+    assert.ok(!JSON.stringify(w.plugin.remoteSent).includes('withheld'))
+  })
+}

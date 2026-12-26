@@ -826,7 +826,7 @@ async function remote(from,p){
     return dispatch(job,startWork(bot,{
       text:cap(p.body.text,12000),contextSummary:cap(p.body.contextSummary,4000)
     }),async (request,error) => {
-      if (error || !db.jobs.includes(job) || !allowed(from,job.id)) return answer({status:'error'})
+      if (error || !sharedJobValid(job)) return answer({status:'error'})
       job.request = request
       await persist()
       return answer({status:'running',avatar:bot.avatar})
@@ -835,8 +835,17 @@ async function remote(from,p){
   if (inFlight.has(job) && allowed(from,job.id)) return answer({status:'running'})
   if(!job?.request||!allowed(from,job.id))return answer({status:'error'})
 
-  let data
-  try{ data=await result(job.id,job.request) }catch{data={status:'error'}}
+  return dispatch(job,readSharedResult(job),(data,error) => {
+    // Revoking and granting again must never revive a read from the old grant.
+    if (error || !sharedJobValid(job)) return answer({status:'error'})
+    return answer(data)
+  })
+}
+function sharedJobValid(job) {
+  return db.jobs.includes(job) && job.until > now() && allowed(job.from,job.id)
+}
+async function readSharedResult(job) {
+  const data = await result(job.id,job.request)
 
   if (data.status === 'delivered') {
     // Read once more at delivery in case the Bot changed during the turn.
@@ -845,7 +854,7 @@ async function remote(from,p){
       if (bot) data.avatar = bot.avatar
     } catch { /* The answer is still valid without this optional field. */ }
   }
-  return answer(data)
+  return data
 }
 kettu.on('remote.message',({channel,fromHostId,payload})=>{
   if(channel===CHANNEL&&payload?.op==='helpReply'){
