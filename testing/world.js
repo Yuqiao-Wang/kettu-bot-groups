@@ -102,3 +102,12 @@ export function pair() {
   const restartA = () => connect('A', 'B', Object.fromEntries(A.plugin.storage))
   return {A, B, net, settle, share, join, restartA}
 }
+
+export async function fullGroup(w, char) {
+  w.state.bots = Array.from({length:32}, (_,i) => ({
+    id:String(i), handle:'h'.repeat(30) + String(i).padStart(2,'0'),
+    name:char.repeat(48), description:char.repeat(140)
+  }))
+  await w.invite(32)
+  await w.ui('memory', {text:char.repeat(1500)})
+}
