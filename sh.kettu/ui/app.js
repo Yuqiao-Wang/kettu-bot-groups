@@ -91,14 +91,16 @@ function drawPanel(){
   }
   if(panel==='sharing'){
     p.append(el('p','在 Bot 所在的电脑设置。选择一台受信任的配对电脑，逐个授权它查看成员简介、发起只读群聊任务并收取这些任务的回答。默认不共享。'))
-    const select=el('select')
+    const select=el('div')
     const targets=state.hosts.slice()
     for(const x of state.shared)if(!targets.some(h=>h.id===x.host))targets.push({id:x.host,name:x.host,online:false})
-    select.add(new Option('选择接收共享的电脑',''))
-    for(const h of targets)select.add(new Option(h.name+(h.online?' · 在线':' · 离线')+' · '+h.id.slice(-6),h.id))
-    select.value=peer
-    select.onchange=()=>{peer=select.value;drawPanel()}
-    p.append(row(select,button('刷新',()=>post('open'))))
+    p.append(row(el('b','接收共享的电脑','grow'),button('刷新',()=>post('open'))))
+    for(const h of targets){
+      const hostButton=button(h.name+' · '+(h.online?'在线':'离线')+' · '+h.id.slice(-6),()=>{peer=h.id;drawPanel()},peer===h.id?'primary':'')
+      hostButton.setAttribute('aria-pressed',String(peer===h.id))
+      select.append(row(hostButton))
+    }
+    p.append(select)
     if(!targets.length)p.append(el('small','未找到已配对电脑，请先在 Kettu 完成双向配对。'))
     if(peer){
       const bots=state.bots.filter(b=>b.host==='local')
@@ -108,7 +110,7 @@ function drawPanel(){
         const info=el('div','','grow')
         info.append(el('b',b.name),el('small','@'+b.handle))
         const change=()=>post('share',{host:peer,id:b.id,on:!on})
-        p.append(row(info,on?button('取消共享',change,'danger'):confirmButton('共享',change)))
+        p.append(row(info,on?button('取消共享 @'+b.handle,change,'danger'):confirmButton('共享 @'+b.handle,change)))
       }
     }
   }
