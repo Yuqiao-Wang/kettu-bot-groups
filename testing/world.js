@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict'
+import { loadPlugin } from '@kettuai/plugin-api/testing'
+
+export const bots = [
+  { id: 'a', handle: 'ada', name: 'Ada', description: 'database', mainSessionId: 'ada-chat' },
+  { id: 'b', handle: 'ben', name: 'Ben', description: 'frontend' },
+  { id: 'c', handle: 'cy', name: 'Cy', description: 'testing' }
+]
+
+export function world(options = {}) {
+  const state = { bots: structuredClone(bots), hosts: [], status: 'running', reply: '', handoffs: [] }
+  const plugin = loadPlugin('.', {
+    openPages: 1,
+    now: new Date(2026, 11, 25, 9, 5).getTime(),
+    remoteHosts: () => state.hosts,
+    toolsCall({ name, input }) {
+      if (name === 'list_bots') return { text: '', data: { bots: state.bots } }
+      if (name === 'handoff_to_bot') {
+        state.handoffs.push(input)
+        if (state.refusal) return { failed: true, text: state.refusal }
+        return { text: '', data: { requestId: 'job-' + state.handoffs.length } }
+      }
+      if (name === 'read_bot_work') {
+        if (state.read) return state.read(input)
+        const request = { id: input.requestId, botId: input.botId, status: state.status }
+        return { text: '', data: { request, reply: state.reply } }
+      }
+      throw Error('Unexpected tool ' + name)
+    },
+    ...options
+  })
+  const last = () => plugin.posted.at(-1).message
+  async function ui(type, fields = {}) {
+    await plugin.emit('ui.message', {
+      view: 'room', frame: 'one', params: {}, locale: 'en',
+      message: { type, room: plugin.posted.at(-1)?.message.room?.id ?? 'home', ...fields }
+    })
+    return last()
+  }
+  async function invite(count = 2) {
+    const { bots } = await ui('open')
+    for (const bot of bots.slice(0, count)) {
+      assert.equal((await ui('invite', { key: bot.key })).done, 'invite')
+    }
+    return last()
+  }
+  const send = (text, client = 'first') => ui('send', { text, client })
+  const wake = () => plugin.emit('background.wake', { name: 'default', missed: 0, due: plugin.clock.now })
+  const room = (id = last().room.id) => plugin.storage.get('groups-v3-' + id)
+  const help = async (input, session = 'ada-chat') =>
+    JSON.parse(await plugin.tool('group_help', input, {session}))
+  const receive = (fromHostId, payload, channel = 'botgroups-v3') =>
+    plugin.emit('remote.message', {channel, fromHostId, payload})
+  async function answer(reply) {
+    state.status = 'delivered'
+    state.reply = reply
+    await wake()
+  }
+  return { plugin, state, last, ui, invite, send, wake, room, help, receive, answer }
+}
+
+export function restart(w) {
+  const next = world({storage: Object.fromEntries(w.plugin.storage), now: w.plugin.clock.now})
+  next.state.bots = structuredClone(w.state.bots)
+  return next
+}
+
+export function pair() {
+  const net = {up:true}
+  const pending = []
+  const machines = {}
+  function connect(from, to, storage) {
+    const w = world({
+      storage,
+      remoteStreamSend({hostId, channel, payload}) {
+        if (!net.up) throw Error('Host is offline')
+        if (hostId === to) pending.push(machines[to].receive(from, structuredClone(payload), channel))
+      }
+    })
+    w.state.hosts = [{id:to, name:'Desk ' + to, platform:'linux', online:true}]
+    machines[from] = w
+    return w
+  }
+  const A = connect('A', 'B')
+  const B = connect('B', 'A')
+  B.state.bots = [{id:'r', handle:'rex', name:'Rex', description:'review', mainSessionId:'rex-chat'}]
+  async function settle() {
+    while (pending.length) await Promise.all(pending.splice(0))
+  }
+  async function share(on = true) {
+    await B.ui('open')
+    assert.equal((await B.ui('share', {host:'A', id:'r', on})).done, 'share')
+  }
+  async function join() {
+    await share()
+    await A.ui('scan')
+    await settle()
+    const rex = A.last().bots.find(b => b.host === 'B')
+    assert.equal((await A.ui('invite', {key:rex.key})).done, 'invite')
+    return rex
+  }
+  const restartA = () => connect('A', 'B', Object.fromEntries(A.plugin.storage))
+  return {A, B, net, settle, share, join, restartA}
+}
