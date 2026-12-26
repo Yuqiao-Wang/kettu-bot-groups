@@ -1,6 +1,7 @@
 import { language, t, title, reason } from './i18n.js'
 import { clock, day } from './text.js'
 import { byId, h, span, box, icon, avatar, button, render } from './dom.js'
+import { outbox, transcript, rememberScroll } from './chat.js'
 import { operations } from './actions.js'
 
 const wide = matchMedia('(min-width: 1041px)')
@@ -11,6 +12,7 @@ const ui = {
   data:null, error:null, rail:false, info:wide.matches, tab:'people', more:false,
   draw, closeSide, showInfo, openDialog, closeDialog
 }
+ui.outbox = outbox(draw)
 const ops = ui.ops = operations(ui)
 let connectionTimer, sideOpener, dialogOpener
 
@@ -36,7 +38,8 @@ function receive(msg) {
     ui.data = msg
     if (ui.error?.code === 'no_response' || !app.querySelector('#chat')) ui.error = null
   }
-  if (!ops.receive(msg) && msg.error) ui.error = msg.error
+  ui.outbox.receive(msg)
+  if (!ops.receive(msg) && msg.error && msg.error.client == null) ui.error = msg.error
   draw()
 }
 
@@ -179,15 +182,17 @@ function draw() {
   document.title = t('title')
   if (!ui.data) return render(app, connection())
   const {room, warning} = ui.data
+  const restore = rememberScroll()
   const overlay = ui.rail || (ui.info && !wide.matches)
   app.dataset.info = ui.info ? 'open' : 'closed'
   render(app, [
     rail(),
     h('section',{id:'chat',class:'chat',inert:overlay},
       header(room), alertBox(warning,true), alertBox(ui.error), ops.notice('refresh'),
-      empty(room)),
+      transcript(ui, empty)),
     overlay && h('div',{key:'scrim',class:'scrim',onclick:() => closeSide()})
   ])
+  restore()
 }
 
 document.addEventListener('keydown', e => {

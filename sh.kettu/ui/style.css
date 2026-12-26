@@ -774,3 +774,37 @@ button[aria-busy=true]::before {
   .chat > .top .options .btn .label { display: inline; }
   .info .tabs button { padding: 0 .45rem; }
 }
+
+.stream {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+#newMessages {
+  position: absolute;
+  bottom: .4rem;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-raised);
+  color: var(--primary-foreground);
+}
+.msg .who .badge { min-width: 0; }
+.msg .tools { opacity: 0; }
+.msg:is(:hover, :focus-within) .tools { opacity: 1; }
+@media (hover: none) {
+  .msg .tools { opacity: 1; }
+}
+.prose :is(p, blockquote, li) { white-space: pre-wrap; }
+.prose blockquote {
+  margin: .4rem 0;
+  padding-left: .8rem;
+  border-left: .2rem solid var(--border-strong);
+  color: var(--text-secondary);
+}
+.prose pre { max-width: 100%; }
+.me .state { max-width: 100%; }
+.event .btn, .me .state .btn { flex: none; }
+.event > span, .me .state > span { min-width: 0; }
+mark.at { font-size: inherit; }

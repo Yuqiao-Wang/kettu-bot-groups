@@ -1,0 +1,130 @@
+import { t, eventText, reason } from './i18n.js'
+import { day, clock, markdown, highlights } from './text.js'
+import { h, span, box, icon, button, avatar, byId } from './dom.js'
+
+// Client IDs remain stable across retries and room changes.
+export function outbox(draw) {
+  const entries = new Map()
+  let seq = 0
+  function fail(entry, error) {
+    clearTimeout(entry.timer)
+    entry.error = error
+    draw()
+  }
+  function submit(entry) {
+    const {client, room, text} = entry
+    entry.error = null
+    entry.timer = setTimeout(() => fail(entry, {code:'noAck'}), 10000)
+    draw()
+    try { kettu.postMessage({type:'send', client, room, text}) }
+    catch { fail(entry, {code:'unexpected'}) }
+  }
+  function send(room, text) {
+    const client = [Date.now(), ++seq, Math.random().toString(36).slice(2)].join('-')
+    const entry = {client, room, text, at:Date.now(), kind:'owner', local:true}
+    entries.set(client, entry)
+    submit(entry)
+  }
+  function receive(msg) {
+    const entry = entries.get(msg.accepted || msg.error?.client)
+    if (entry && !entry.accepted) {
+      clearTimeout(entry.timer)
+      entry.accepted = !!msg.accepted
+      entry.error = msg.error
+    }
+    for (const m of msg.room?.log || []) {
+      if (!m.client || !entries.has(m.client)) continue
+      clearTimeout(entries.get(m.client).timer)
+      entries.delete(m.client)
+    }
+  }
+  return {send, receive, retry:submit, forRoom:id => [...entries.values()].filter(m => m.room === id)}
+}
+
+function prose(tokens) {
+  return tokens.map(part => typeof part === 'string' ? part :
+    h(part.type, part.type === 'mark' ? {class:'at'} : {}, prose(part.children)))
+}
+
+function system(ui, m, person, key) {
+  const failed = m.e === 'unfinished'
+  const glyph = failed || m.e === 'no_match' ? 'alert' : m.e === 'picked' ? 'route' : 'group'
+  return h('div', {key, class:failed ? 'event bad' : 'event'}, icon(glyph,14),
+    span('', eventText(m)), failed && person &&
+      button('again','at',() => ui.mention(person.tag),'sm line'))
+}
+
+function mine(ui, m, tags, key) {
+  let status = clock(m.at)
+  if (m.error) status = t('notSent', {reason:reason(m.error)})
+  else if (m.local && !m.accepted) status = t('sending')
+  else if (ui.data.room.pending.includes(m.id)) status = t('pending')
+  return h('article', {key, class:'me','data-client':m.client},
+    box('bubble', prose(highlights(m.text, tags))),
+    box('state' + (m.error ? ' bad' : ''), span('',status),
+      m.error && button('retry','reload',() => ui.outbox.retry(m),'line sm')))
+}
+
+function reply(ui, m, person, tags, key) {
+  const name = m.who || person?.name || m.tag
+  const remote = person && person.host !== 'local'
+  return h('article', {key,class:'msg'},
+    avatar(name,ui.data.room.people.indexOf(person)),
+    box('grow',
+      m.re && box('thread',icon('reply',13),span('',prose(highlights(t(m.re.kind, m.re),tags)))),
+      box('who',h('b',{},name),span('','@' + m.tag),
+        remote && span('badge',icon('monitor',12),span('clip',person.label)),
+        h('time',{},clock(m.at))),
+      box('prose',prose(markdown(m.text,tags))),
+      person && box('tools',button('reply','at',() => ui.mention(m.tag),'sm'))))
+}
+
+function bottom(log) {
+  return log.scrollHeight - log.clientHeight - log.scrollTop < 35
+}
+
+export function transcript(ui, empty) {
+  const {room} = ui.data
+  const messages = room.log.concat(ui.outbox.forRoom(room.id))
+  if (!messages.length || messages.every(m => m.e === 'joined')) return empty(room)
+  const people = new Map(room.people.map(b => [b.tag,b]))
+  const tags = new Set(people.keys())
+  const rows = []
+  let previous
+  for (const m of messages) {
+    const date = new Date(m.at).toDateString()
+    if (date !== previous) {
+      rows.push(h('div', {class:'day',key:'day-' + date + '-' + (m.client || m.id)}, t(...day(m.at))))
+      previous = date
+    }
+    const key = m.client ? 'c-' + m.client : 'm-' + m.id
+    if (m.kind === 'system') rows.push(system(ui,m,people.get(m.a?.tag),key))
+    else if (m.kind === 'owner') rows.push(mine(ui,m,tags,key))
+    else rows.push(reply(ui,m,people.get(m.tag),tags,key))
+  }
+  const scroll = e => {
+    if (bottom(e.currentTarget)) byId('newMessages').hidden = true
+  }
+  return h('div', {class:'stream',key:'stream'},
+    h('div',{id:'log',key:room.id,class:'log',role:'log','aria-label':t('transcript'),onscroll:scroll},rows),
+    button('newMessages','down',() => {
+      const log = byId('log')
+      log.scrollTop = log.scrollHeight
+      byId('newMessages').hidden = true
+    },'line',{id:'newMessages',hidden:true}))
+}
+
+// Capture before the layout changes, including changes to the height of the composer.
+export function rememberScroll() {
+  const old = byId('log')
+  const follow = !old || bottom(old)
+  const last = old?.lastElementChild?.renderKey
+  return () => {
+    const log = byId('log')
+    if (!log) return
+    if (log !== old || follow) {
+      log.scrollTop = log.scrollHeight
+      byId('newMessages').hidden = true
+    } else if (last !== log.lastElementChild?.renderKey) byId('newMessages').hidden = false
+  }
+}
