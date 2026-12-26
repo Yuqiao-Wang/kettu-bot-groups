@@ -80,9 +80,15 @@ function reply(ui, m, person, tags, key, state) {
       m.re && box('thread',icon('reply',13),span('',prose(highlights(t(m.re.kind, m.re),tags)))),
       box('who',h('b',{},name),span('','@' + m.tag),
         remote && span('badge',icon('monitor',12),span('clip',person.label)),
+        m.cut && span('badge',t('cut')),
         h('time',{},clock(m.at))),
       box('prose',prose(markdown(m.text,tags))),
-      person && box('tools',button('reply','at',() => ui.mention(m.tag),'sm'))))
+      (person || m.sid) && box('tools',
+        person && button('reply','at',() => ui.mention(m.tag),'sm'),
+        m.sid && button('viewWork','open',() => kettu.postMessage({
+          type:'focus',room:ui.data.room.id,id:m.id
+        }),'sm'),
+        remote && !m.sid && span('note',t('otherDevice')))))
 }
 
 function bottom(log) {

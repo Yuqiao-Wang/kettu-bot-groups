@@ -18,7 +18,10 @@ function roundStrip(ui) {
     chips.push(h('span', {key:tag,class:'chip ' + style},
       botAvatar(person || {name:tag},18), span('clip',tag),
       current && (working || status === 'sending') && turnDots, t(status),
-      working && h('time',{id:'elapsed'},elapsed(round.current.since))))
+      working && h('time',{id:'elapsed'},elapsed(round.current.since)),
+      current && status === 'needs' && (round.current.sid ?
+        button('goHandle','open',() => kettu.postMessage({type:'focus',room:room.id,token:round.token}),'sm primary')
+        : person?.host !== 'local' && span('note',t('otherDevice')))))
   }
   const label = !round ? t('waiting',{n:room.pending.length}) :
     round.selecting ? t('picking') + '…' : t(round.route.mode)

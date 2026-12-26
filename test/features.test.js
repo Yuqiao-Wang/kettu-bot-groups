@@ -77,3 +77,37 @@ test('legacy messages start read, opening another group leaves its unread neighb
   await next.ui('seen',{seq:next.room().seq})
   assert.equal(next.plugin.badges.size,0)
 })
+
+test('only verified local work can open the approval or reply session', async () => {
+  const w = world()
+  await w.invite()
+  const {round} = await w.send('@ada hello')
+  w.state.read = ({requestId:id,botId}) => ({data:{
+    request:{id,botId,status:w.state.status,sessionId:'work',escalatedSessionId:'approval'},reply:'ok'
+  }})
+  w.state.status = 'waiting_user'
+  await w.wake()
+  assert.equal(w.last().round.current.sid,'approval')
+  await w.ui('focus',{token:round.token,sid:'forged'})
+  await w.answer('ok')
+  const msg = w.last().room.log.at(-1)
+  assert.equal(msg.sid,'work')
+  assert.equal((await w.ui('focus',{token:round.token})).error.code,'no_session')
+  await w.ui('focus',{id:msg.id,sid:'forged'})
+  assert.deepEqual(w.plugin.opened.map(s => s.id),['approval','work'])
+})
+
+test('work session identifiers stay local and peer answers cannot inject one',async () => {
+  const {A,B,join,settle} = pair()
+  await join()
+  await A.send('@rex hi')
+  await settle()
+  B.state.read = ({requestId:id,botId}) => ({data:{request:{id,botId,status:'waiting_user',sessionId:'secret'}}})
+  await A.wake()
+  await settle()
+  assert.ok(!JSON.stringify(B.plugin.remoteSent).includes('secret'))
+  assert.ok(!A.last().round.current.sid)
+  const {key} = A.room().active.job
+  await A.receive('B',{op:'answer',status:'delivered',text:'ok',key,sid:'forged'})
+  assert.ok(!A.last().room.log.at(-1).sid)
+})

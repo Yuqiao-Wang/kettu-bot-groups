@@ -20,6 +20,8 @@ const messages = {
   confirm_required: ['请先确认操作。','Confirm this action first.'],
   last_group: ['至少保留一个群聊。','Keep at least one group.'],
   unread: ['{n} 条未读','{n} unread'],
+  cut: ['已截断','Truncated'],
+  no_session: ['找不到该会话，请在 Bot 工作记录中查看。','Session unavailable. Check the Bot’s work log.'],
   message: ['消息', 'Message'],
   placeholder: ['发消息；输入 @ 点名成员，不点名则自动选择', 'Message the group. Type @ to mention, or let the group pick'],
   quota: ['成员：{tags}。发给 Bot 会使用模型额度。', 'Members: {tags}. Sending to Bots uses model quota.'],
@@ -339,7 +341,7 @@ function viewRound(r) {
   }
   return {
     token: a.token, route, selecting: a.phase === 'routing',
-    current: a.job ? { tag: a.job.tag, state, since: a.since } : null,
+    current: a.job ? { tag: a.job.tag, state, since: a.since, ...(a.job.sid && {sid:a.job.sid}) } : null,
     queue: a.queue.map(j => j.tag), done: a.done || [], failed: a.failed || [],
     waiting: r.pending.length
   }
@@ -481,7 +483,7 @@ async function startWork(bot,body){
   if(!x.requestId)throw problem('missing_request')
   return x.requestId
 }
-async function result(id,requestId){
+async function result(id,requestId,local = false){
   let x
   try {
     x = await tool('read_bot_work',{botId:id,requestId,reply_limit:3100})
@@ -492,12 +494,14 @@ async function result(id,requestId){
   }
   if(x.request?.id!==requestId || (x.request.botId && x.request.botId!==id))throw problem('wrong_request')
   const status=x.request.status
+  const session = status === 'waiting_user' ? x.request.escalatedSessionId || x.request.sessionId : x.request.sessionId
+  const link = local && typeof session === 'string' && session.length <= 200 && session.trim() ? {sid:session} : {}
   if(status==='delivered') {
     if(!cap(x.reply,3100))throw problem('empty')
-    return {status,text:cap(x.reply,3100)+(x.reply_cut?'…':'')}
+    return {status,...link,text:cap(x.reply,3100)+(x.reply_cut?'…':''),...(x.reply_cut && {cut:true})}
   }
   if(['expired','failed','cancelled','approval_timeout'].includes(status))throw problem(status, {}, '工作未完成 · '+status)
-  return {status}
+  return {status,...link}
 }
 function end(r,note=''){r.active=null;r.note=note}
 function failed(r, error) {
@@ -517,6 +521,7 @@ function received(r,data){
   const a=r.active,j=a.job,b=member(r,j.tag)
   if(!b)return failed(r, problem('left'))
   if (data.status === 'retry') return
+  if (b.host === SELF && data.sid) j.sid = data.sid
   if(data.status!=='delivered') {
     if(data.status==='error')return failed(r, problem('remote'))
     const states = {waiting_user:'needs', waiting_host:'host', queued:'queued'}
@@ -527,6 +532,12 @@ function received(r,data){
   const text=cap(data.text,3200)
   if(!text)return failed(r, problem('empty', {}, '回复为空'))
   say(r,b.name,text,b.tag)
+  const message = r.log.at(-1)
+  if (b.host === SELF && data.sid) message.sid = data.sid
+  if (data.cut) message.cut = true
+  message.replyTo = a.seq
+  message.mode = a.route?.mode || oldRoute(a).mode
+  message.source = b.host === SELF ? SELF : b.label
   a.done ||= []
   a.done.push(b.tag)
   const asker = j.from || a.ownerTag
@@ -606,12 +617,12 @@ async function advance(r){
       failed(r, problem(!b ? 'left' : 'timeout', {}, '成员已移出或等待超时，已提交的任务可能仍在运行。'))
       return commit()
     }
-    const prev=r.note
+    const prev=r.note, previousSession=j.sid
     try {
-      if(b.host===SELF)received(r,await result(b.id,j.request))
+      if(b.host===SELF)received(r,await result(b.id,j.request,true))
       else await contactPeer(r,b,j,j.retrySubmit)
     }catch(e){failed(r, e)}
-    if(r.note!==prev||r.active?.phase!=='waiting')await commit()
+    if(previousSession!==j.sid||r.note!==prev||r.active?.phase!=='waiting')await commit()
   }
 }
 async function begin(r){
@@ -819,6 +830,14 @@ async function ui({view,message:m,frame}){
     db.selected=m.id;return commit()
   }
   requireInput(m.room===r.id,'switched')
+  if (m.type === 'focus') {
+    const sid = m.id != null ? r.log.find(item => item.kind === 'bot' && item.id === m.id)?.sid :
+      r.active && r.active.token === m.token && r.active.job?.sid
+    requireInput(sid, 'no_session')
+    try { await kettu.call('ui.focusSession',sid) }
+    catch { throw problem('no_session') }
+    return
+  }
   if (m.type === 'seen') return markSeen(r,m.seq)
   if (m.type === 'clear' || m.type === 'delete') {
     requireInput(m.confirmed === true, 'confirm_required')
