@@ -180,10 +180,30 @@ async function tool(name,args) {
   }
   return v.data
 }
+// Only portable descriptors cross the plugin boundary. Never forward file or pack metadata.
+const animals = ['whale','fox','elephant','penguin','rabbit','bear','owl','lion','turtle','snail','bat','lamb']
+const oldAnimals = new Map([
+  ['architect','fox'], ['sentinel','penguin'], ['scribe','bear'], ['courier','rabbit'],
+  ['compass','lion'], ['anvil','elephant'], ['spark','whale']
+])
+const palettes = ['fox','slate','sage','indigo','amber','rose','cyan','plum']
+function portableAvatar(value) {
+  if (!value || !palettes.includes(value.palette)) return null
+  const {kind, palette} = value
+  if (kind === 'preset') {
+    const preset = oldAnimals.get(value.preset) || value.preset
+    if (animals.includes(preset)) return {kind, preset, palette}
+  }
+  if (kind === 'monogram' && typeof value.text === 'string') {
+    const text = value.text.trim()
+    if (text && text.length <= 4 && [...text].length <= 2) return {kind, text, palette}
+  }
+  return null
+}
 function card(b,host,label) {
   if(!b||!cap(b.id,160)||!/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(b.handle))return null
   return {key:idOf(host,b.id),id:b.id,host,label,handle:b.handle.toLowerCase(),
-    name:cap(b.name,48)||b.handle,role:cap(host===SELF?b.description:b.role,140)}
+    avatar:portableAvatar(b.avatar),name:cap(b.name,48)||b.handle,role:cap(host===SELF?b.description:b.role,140)}
 }
 async function refreshLocal(){
   rosterKnown = false
@@ -243,9 +263,13 @@ function memberState(b) {
   return peer.bots.some(bot => bot.id === b.id) ? 'ok' : 'gone'
 }
 function viewRoom(r) {
+  const directory = new Map(available().map(b => [b.key, b.avatar]))
   return {
     id: r.id, title: r.title, log: r.log, memory: r.memory, memoryAt: r.memoryAt ?? null,
-    people: r.people.map(b => ({ ...b, canAsk: !!b.canAsk, state: memberState(b) })),
+    people: r.people.map(b => ({
+      ...b, canAsk: !!b.canAsk, state: memberState(b),
+      avatar: directory.has(b.key) ? directory.get(b.key) : portableAvatar(b.avatar)
+    })),
     pending: r.pending.map(q => q.seq),
     live: r.active?.token || '', note: r.note, waiting: r.pending.length, seq: r.seq
   }
@@ -548,7 +572,7 @@ async function remote(from,p){
     let bots=[]
     if(db.shared.some(x=>x.host===from)){
       await refreshLocal()
-      bots=roster.filter(b=>allowed(from,b.id)).map(({id,name,role,handle})=>({id,name,role,handle}))
+      bots=roster.filter(b=>allowed(from,b.id)).map(({id,name,role,handle,avatar})=>({id,name,role,handle,avatar}))
     }
     return sendPeer(from,{op:'cards',key:p.key,bots})
   }

@@ -728,3 +728,60 @@ test('page validation identifies the rejected operation without leaking raw exce
   const broken = world({storage:{'groups-v3':{rooms:['missing']}}})
   assert.deepEqual((await broken.send('hi')).error, {code:'storage_read',a:{},client:'first'})
 })
+
+test('Bot cards expose only normalized, portable avatar fields', async () => {
+  const w = world()
+  const legacy = {architect:'fox',sentinel:'penguin',scribe:'bear',courier:'rabbit',
+    compass:'lion',anvil:'elephant',spark:'whale'}
+  const preset = preset => ({kind:'preset',preset,palette:'indigo'})
+  const letters = text => ({kind:'monogram',text,palette:'plum'})
+  const invalid = [null, preset('__proto__'), preset('constructor'), preset(['bear']),
+    {...preset('bear'), palette:'url(secret)'}, letters('  '), letters({}), letters('x'.repeat(20000)),
+    letters('🐰🐰a'), {kind:'pack',file:'private.svg'}, {kind:'image',file:'private.png'}]
+  const avatars = [...Object.keys(legacy).map(preset), {...letters('  🐰A '),file:'secret'}, ...invalid]
+  w.state.bots = avatars.map((avatar,i) => ({id:String(i),handle:'b'+i,avatar}))
+  const page = await w.ui('open')
+  assert.deepEqual(page.bots.map(b => b.avatar),
+    [...Object.values(legacy).map(preset), letters('🐰A'), ...invalid.map(() => null)])
+})
+
+test('roster refresh overrides saved avatars, including null, without updating old storage', async () => {
+  const w = world()
+  const original = {kind:'preset',preset:'fox',palette:'rose'}
+  w.state.bots = [{...bots[0],avatar:original},bots[1]]
+  await w.invite()
+  const storage = Object.fromEntries(w.plugin.storage)
+  const saved = storage['groups-v3-home'].people
+  assert.deepEqual(saved[0].avatar, original)
+  delete saved[1].avatar
+  const restarted = world({storage})
+  const next = {kind:'monogram',text:'B',palette:'amber'}
+  restarted.state.bots = bots.map(b => ({...b,avatar:next}))
+  assert.deepEqual((await restarted.ui('open')).room.people.map(b => b.avatar), [next,next])
+  restarted.state.bots = [{...bots[0],avatar:{kind:'image',file:'a.png'}}]
+  assert.equal((await restarted.ui('open')).room.people[0].avatar, null)
+  restarted.state.bots = []
+  assert.deepEqual((await restarted.ui('open')).room.people.map(b => b.avatar), [original,null])
+  assert.deepEqual(Object.fromEntries(restarted.plugin.storage), storage)
+})
+
+test('shared cards filter files both ways and accept peers without avatars', async () => {
+  const w = world()
+  w.state.hosts = [{id:'peer', name:'Laptop', platform:'linux', online:true}]
+  const avatar = {kind:'preset',preset:'rabbit',palette:'indigo'}
+  w.state.bots = [{...bots[0],avatar:{...avatar,file:'secret.png'}}]
+  await w.ui('scan')
+  const {channel,payload:{key}} = w.plugin.remoteSent.at(-1)
+  await w.ui('share',{id:'a',host:'peer',on:true})
+  const receive = payload => w.plugin.emit('remote.message',{channel,fromHostId:'peer',payload})
+  await receive({op:'list',key})
+  const sent = w.plugin.remoteSent.at(-1).payload
+  assert.deepEqual(sent.bots[0].avatar, avatar)
+  assert.ok(!JSON.stringify(sent).includes('secret'))
+  await receive({op:'cards',key,bots:[bots[0],{...bots[1],avatar:{...avatar,preset:'courier'}},
+    {...bots[2],avatar:{...avatar,kind:'pack',file:'secret'}}]})
+  const peers = w.last().bots.filter(b => b.host === 'peer')
+  assert.deepEqual(peers.map(b => b.avatar), [null,avatar,null])
+  for (const b of peers) await w.ui('invite',{key:b.key})
+  assert.deepEqual(w.last().room.people.map(b => b.avatar), [null,avatar,null])
+})
