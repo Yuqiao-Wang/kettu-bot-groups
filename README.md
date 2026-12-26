@@ -12,7 +12,14 @@
 4. 输入 `@代号` 可点名一位或多位成员，按出现顺序答复。`@所有人` 或 `@all` 会让全员依次参与。Enter 发送，Shift+Enter 换行。页面发送超时后用原消息的「重试」可沿用同一编号。
 5. 在「成员 → 群设置」选择不点名时的行为。默认使用 Kettu 轻量模型选择最多三位，模型不可用、超时或没有有效结果时按关键词匹配。「所有人」依次邀请全员。「仅点名时」会记录未点名的消息并提示，没有 Bot 收到任务。
 6. 群列表与侧栏角标显示未读 Bot 发言数。查看群消息后标为已读。本机任务有可用的会话编号时，点「去处理」或「查看过程」打开对应会话。远端任务请在对方电脑查看。
-7. 「停止」会丢弃当前轮后续发言和排队消息。移出成员也会停止当前讨论和排队。清空记录保留成员与笔记，删除群会移除该群数据，两者都需要确认，不能删除最后一个群。上述操作无法撤回已交给 Bot 的内容或取消已经启动的任务，迟到的回复不会再进群。
+7. 「停止」会丢弃当前轮后续发言和排队消息。移出成员也会停止当前讨论和排队。清空记录保留成员、头像与笔记。点右上角「更多 → 删除群聊」或「成员 → 群设置 → 删除群聊」，核对群名并确认，会移除该群及其记录、头像和笔记。最后一个群也能删除，删除后显示「还没有群聊」，可重新建群。跨机共享授权单独保留。上述操作无法撤回已交给 Bot 的内容或取消已经启动的任务，迟到的回复不会再进群。
+
+## 编辑头像
+
+- 点聊天顶部的群头像，或在「成员 → 群设置」点「编辑群头像」。保存后，群列表和聊天顶部会一起更新。选「群名首字」恢复默认。
+- 点成员列表或发言旁的头像，预览后保存。只改变这位成员在当前群的显示，不改 Kettu Bot 资料，也不影响其他群。选「跟随 Bot」恢复自动同步。本机名单在打开页面、重新聚焦及页面可见期间每十秒核对一次。远端成员在查找或回答时更新。
+- 可选折纸动物、文字或本机图片。图片支持 PNG、JPEG 和 WebP，最大 8 MB、4,000 万像素，居中裁成方形。只在建群电脑的插件数据里保存缩略图，不向模型、Bot 或共享电脑发送自定义头像。
+- Kettu 0.1.108 可提供折纸和文字头像。插件读不到 Kettu 内上传的图片和头像包原图，默认显示首字，可在「图片 → 选择图片」中另选本机文件。原生手机列表不支持自定义头像，编辑请用桌面或网页版群聊。
 
 ## 手机与跨机共享
 
@@ -48,9 +55,15 @@ Install **Bot Groups** from this repository via **Marketplace → Add → GitHub
 2. Type one or more handles such as `@ada @ben` or use `@all`. Press Enter to send and Shift+Enter for a new line. Retry a timed-out post from the same message to reuse its ID. The default selects up to three members by role, with keyword matching when the model fails, times out or returns no valid members. Choose **Everyone** or **Only when mentioned** per group. The latter saves unaddressed posts without dispatching work.
 3. Unread counts cover Bot posts and clear when the conversation is shown. Local approvals and answers can open their session when Kettu provides an ID. Check remote work on the other computer. A disconnected host can reconnect within the ten-minute wait. Submitted tasks may keep running after timeout.
 4. On mobile, add **Group messages** to the host session’s Workbench. Switch or create groups, invite or remove members, read full replies, choose recipients and stop rounds. A specific recipient or Everyone overrides routing from the message. Duplicate taps with the same group, recipient and text within two seconds count once.
-5. Stop and member removal end the current round and discard queued posts. Confirm before clearing history or deleting a group. Clearing keeps members and notes. The last group cannot be deleted. These actions cannot recall shared content or stop work already handed off. Late answers stay out of the group.
+5. Stop and member removal end the current round and discard queued posts. Confirm before clearing history or deleting a group. Clearing keeps members and notes. Use **More → Delete group** or **Members → Group settings → Delete group** and confirm the group name. You can delete the last group and create a new one from the empty list. Deletion removes the group’s avatars, messages and notes. Computer sharing grants remain separate. These actions cannot recall shared content or stop work already handed off. Late answers stay out of the group.
 6. Sharing starts off. On the Bot’s computer, grant access per trusted computer and Bot. Scan again on the group computer. A peer can read the shared profile and portable avatar, request a discussion and retrieve the answer. Revoking sharing removes access to those jobs.
 7. A Bot can finish a reply with a separate line like `@ben Which timeout applies?` for up to two levels of follow-up. A fresh task resumes the asker after success or failure. For personal chats, enable proactive help per member. Only that member’s own requests stop on revocation. In a verified Bot chat call `group_help` with `op=list`, then `op=post` with the returned `host`, `group`, one other member’s `to` handle and public `text`. Questions are truncated to 900 UTF-16 code units before transmission. Poll `op=read` with `host`, `group` and `ticket`. Identical requests reuse a ticket within ten minutes. Up to four requests per member per group in that period. Once history is evicted or cleared, the original ticket no longer retrieves replies. Deduplication and limits still apply. The group host keeps only the member ID, a digest of the recipient and question, the ticket and the timestamp in a separate record. It expires after ten minutes and is removed on the next background wake.
+
+### Edit avatars
+
+Click the group avatar in the chat header or **Edit group avatar** under **Members → Group settings**. Click a member’s avatar in the member list or beside a reply. Preview and save an origami animal, a monogram or a local image. **Initial** resets a group avatar. **Follow Bot** restores the latest available Bot avatar. Changes stay in that group and do not change Bot profiles. Local profiles refresh on open, focus and every ten seconds while visible. Remote profiles refresh on discovery or reply.
+
+PNG, JPEG and WebP files up to 8 MB and 40 megapixels are center-cropped. Only a square thumbnail is stored on the group host. Custom avatars are excluded from model prompts, Bot jobs and peer messages. Kettu 0.1.108 exposes preset and monogram avatars but no image data for uploads or avatar packs. If only an initial appears, use **Photo → Choose image**. The native mobile lists cannot display custom avatars. Use the desktop or web group page to edit them.
 
 The group host stores up to 20 groups with 32 members and eight queued posts each. Each group keeps up to 160 entries and 48,000 UTF-16 code units of text. Posts allow 1,800 units and notes 1,500. Native history lists the latest 60 entries. Roles, notes, questions and selected recent or relevant messages can reach the routing model and participating Bots and their models, including later members. Keep secrets and private conversations out of groups. Personal chat history is never forwarded automatically. Bot prompts stay in Chinese.
 
@@ -67,6 +80,8 @@ Use Kettu’s `create_plugin` for the development folder to provide the matching
 | --- | --- |
 | K1–K2 | 重新加载并用 `check_plugin` 依次查 `room`、`history`、`groups`、`compose`、`message`、`members`、`invite`、`new-group`。Check all eight views after reload. The room check uses the fallback. The manifest has no Search actions. Exercise form and row actions through their views. |
 | K3–K5 | 实际打开桌面页，切换中英文、明暗、宽窄，检查主题与复制。Open the custom page, switch language, theme and width, select text and test keyboard copy. |
+| 头像 / Avatars | 在两个测试群邀请同一位成员，只在一群改成员头像和群头像，重开检查并恢复默认。Change a member and group avatar in one of two test groups, reopen both, check isolation and reset. |
+| 删除 / Delete | 只在独立的空白测试安装中，删除唯一测试群，检查取消、确认、重开和再次建群。In a disposable installation, cancel and then confirm deletion of the sole test group. Reopen and create a new one. |
 | B1–B2 | 邀请两位职责不同的 Bot，先点名，再按职责提问。Time a direct reply, then verify automatic routing by role. |
 | B3 | 让第一位按末行格式求助第二位，检查续答。Ask one Bot to consult the other and verify the continuation. |
 | B4、B9 | 触发一次确认，点「去处理」，答复后点「查看过程」。Check both the approval and work session links when available. |
