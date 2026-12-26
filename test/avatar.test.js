@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { BOT_FIGURES } from '../sh.kettu/ui/bot-figures.js'
 import { botAvatar } from '../sh.kettu/ui/bot-avatar.js'
-import { chase, dotClock } from '../sh.kettu/ui/turn-dots.js'
+import { chase, dotClock, turnDots } from '../sh.kettu/ui/turn-dots.js'
 
 const css = readFileSync('sh.kettu/ui/bot-avatar.css', 'utf8')
 const rabbit = {name:'Ada', avatar:{kind:'preset',preset:'rabbit',palette:'indigo'}}
@@ -169,4 +169,10 @@ test('chase freezes at the first frame for reduced motion and stops when hidden'
   show(grid,false)
   advance(120)
   assert.equal(values()[2],'0.999')
+})
+
+test('a live dot grid keeps its own identity when an unread count replaces it', () => {
+  // The renderer otherwise reuses a span by position while its dot clock is still active.
+  assert.equal(typeof turnDots.attrs.key,'string')
+  assert.equal(turnDots.children.length,9)
 })

@@ -149,7 +149,7 @@ function groupRow(g) {
     span('rowline', h('b', {class:'grow clip'}, name),
       last && h('time', {}, when[0] === 'today' ? clock(last.at) : t(...when))),
     span('line2', span(g.needs ? 'badge attn clip' : 'clip', line))),
-    g.unread > 0 && h('span',{class:'badge unread','aria-label':t('unread',{n:g.unread})},g.unread),
+    g.unread > 0 && h('span',{key:'unread',class:'badge unread','aria-label':t('unread',{n:g.unread})},g.unread),
     g.live && !g.needs && !waiting && turnDots)
 }
 

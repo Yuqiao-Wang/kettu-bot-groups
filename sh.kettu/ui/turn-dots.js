@@ -18,7 +18,7 @@ export function chase(elapsed) {
   })
 }
 
-export const turnDots = h('span', {'data-turn-dots':true, 'aria-hidden':'true'},
+export const turnDots = h('span', {key:'turn-dots','data-turn-dots':true, 'aria-hidden':'true'},
   ring.map(() => h('span', {})))
 
 // One clock for every visible grid. Reconciliation never writes the cell opacities.
