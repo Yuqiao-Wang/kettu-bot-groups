@@ -111,3 +111,71 @@ test('work session identifiers stay local and peer answers cannot inject one',as
   await A.receive('B',{op:'answer',status:'delivered',text:'ok',key,sid:'forged'})
   assert.ok(!A.last().room.log.at(-1).sid)
 })
+
+const act = (w,view,action,params,values,row,locale='en') =>
+  w.plugin.hook('view.action',{view,action,params,values,row,locale})
+
+for (const locale of ['en','zh-CN']) {
+  test('phone creates, invites, targets, reads, stops and removes in '+locale, async () => {
+    const w = world()
+    const data = (name,params) => view(w,name,params,locale)
+    const create = (await data('groups')).actions[0].open.view
+    assert.equal(create,'new-group')
+    assert.equal((await data(create)).fields[0].maxLength,32)
+    assert.ok((await act(w,create,'create',{}, {title:' '})).error)
+    const {open} = await act(w,create,'create',{}, {title:'Team'})
+    const p = open.params
+    assert.equal(open.view,'history')
+    const list = (await data('members',p))
+    assert.deepEqual(list.rows,[])
+    const invite = list.actions[0].open.view
+    const choices = await data(invite,p)
+    assert.equal(choices.rows.length,3)
+    for (const {id,actions} of choices.rows.slice(0,2)) {
+      assert.equal(actions[0].id,'add')
+      assert.ok(!(await act(w,invite,'add',p,{},id)).error)
+    }
+    assert.equal((await data(invite,p)).rows.length,1)
+    const ben = (await data('members',p)).rows[1]
+    const compose = ben.actions[0].open
+    const field = (await data('compose',compose.params)).fields[1]
+    assert.equal(field.type,'choice')
+    assert.match(field.options.find(o => o.value === field.value).label,/@ben/)
+    assert.equal(field.options.length,4)
+    const send = () => act(w,'compose','send',p,{text:'hello',to:field.value})
+    assert.ok((await send()).notice)
+    assert.equal(w.state.handoffs[0].bot,'b')
+    const stop = (await data('history',p)).actions.find(a => a.destructive)
+    assert.ok(stop.confirm)
+    await w.answer('body **bold** '+ 'x'.repeat(1000))
+    const full = (await data('history',p)).rows[0].actions[0].open
+    assert.equal(full.view,'message')
+    const detail = await data('message',full.params)
+    assert.equal(detail.body,w.state.reply)
+    assert.equal(detail.title,'Ben')
+    assert.equal(detail.fields.length,3)
+    assert.equal(detail.actions[0].open.params.to,field.value)
+    w.plugin.clock.now += 3000
+    await send()
+    assert.ok((await act(w,'history',stop.id,p)).error)
+    const live = (await data('history',p)).actions.find(a => a.destructive)
+    await act(w,'history',live.id,p)
+    assert.equal(w.room(p.group).active,null)
+    assert.ok(ben.actions[1].destructive && ben.actions[1].confirm)
+    await act(w,'members','remove',p,{},ben.id)
+    assert.equal((await data('members',p)).rows.length,1)
+    assert.ok((await send()).error)
+    assert.ok((await act(w,'members','remove',p,{},ben.id)).error)
+    assert.ok((await data('message',p)).title)
+  })
+}
+
+test('phone scan finds only shared peers and refreshes the native picker',async () => {
+  const {A,share,settle} = pair()
+  await share()
+  const p = {group:'home'}
+  await act(A,'invite','scan',p)
+  await settle()
+  assert.ok((await view(A,'invite')).rows.some(row => row.title === 'Rex'))
+  assert.ok(A.plugin.refreshes.some(refresh => refresh.view === 'invite'))
+})

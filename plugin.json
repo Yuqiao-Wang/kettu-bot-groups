@@ -59,6 +59,38 @@
             "en": "Send a message",
             "zh-CN": "发送群消息"
           }
+        },
+        {
+          "id": "message",
+          "kind": "detail",
+          "title": {
+            "zh-CN": "消息全文",
+            "en": "Message"
+          }
+        },
+        {
+          "id": "members",
+          "kind": "list",
+          "title": {
+            "zh-CN": "群成员",
+            "en": "Members"
+          }
+        },
+        {
+          "id": "invite",
+          "kind": "list",
+          "title": {
+            "zh-CN": "邀请成员",
+            "en": "Invite members"
+          }
+        },
+        {
+          "id": "new-group",
+          "kind": "form",
+          "title": {
+            "zh-CN": "新建群聊",
+            "en": "New group"
+          }
         }
       ],
       "slots": [

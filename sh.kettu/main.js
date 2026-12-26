@@ -22,6 +22,31 @@ const messages = {
   unread: ['{n} 条未读','{n} unread'],
   cut: ['已截断','Truncated'],
   no_session: ['找不到该会话，请在 Bot 工作记录中查看。','Session unavailable. Check the Bot’s work log.'],
+  create: ['新建群聊','New group'],
+  groupName: ['群名称','Group name'],
+  group: ['群聊','Group'],
+  roster: ['群成员','Members'],
+  full: ['查看全文','Read message'],
+  replyTo: ['回复消息','Reply to'],
+  method: ['选择方式','Selected by'],
+  reply: ['点名回复','Mention in reply'],
+  history: ['回到群消息','Back to messages'],
+  missing_message: ['这条消息已不在记录中','Message no longer in history'],
+  invite: ['邀请成员','Invite members'],
+  scan: ['查找配对电脑上的 Bot','Find Bots on paired computers'],
+  none_available: ['没有可邀请的 Bot','No Bots to invite'],
+  eligible: ['暂停、私密或已入群的 Bot 不会出现。','Paused, private and existing members are hidden.'],
+  add: ['加入','Add'],
+  remove: ['移出群聊','Remove from group'],
+  remove_confirm: ['移出 @{tag}？当前讨论和排队消息会停止。','Remove @{tag}? Current and queued rounds will stop.'],
+  ok: ['可用','Available'],
+  gone: ['不可用','Unavailable'],
+  offline: ['电脑离线','Offline'],
+  unknown: ['未确认','Unknown'],
+  target: ['发给','Send to'],
+  automatic: ['自动选择（按职责）','Auto-pick by role'],
+  stop: ['停止本轮','Stop round'],
+  stop_confirm: ['停止本轮及排队的消息？已转交的任务可能仍在运行。','Stop this round and queued messages? Submitted work may still run.'],
   message: ['消息', 'Message'],
   placeholder: ['发消息；输入 @ 点名成员，不点名则自动选择', 'Message the group. Type @ to mention, or let the group pick'],
   quota: ['成员：{tags}。发给 Bot 会使用模型额度。', 'Members: {tags}. Sending to Bots uses model quota.'],
@@ -633,7 +658,7 @@ async function begin(r){
     limit:Math.max(8,q.tags.length+4),phase:q.tags.length?'next':'routing',since:now()}
   let mode = q.tags.length ? 'mention' : 'model'
   if (!q.from && everyone(q.text, mentions(q.text))) mode = 'all'
-  a.route = {mode, tags:q.tags}
+  a.route = {mode:q.mode || mode, tags:q.tags}
   a.done = []
   a.failed = []
   r.note=q.tags.length?'已点名':'正在按职责匹配…'
@@ -712,6 +737,7 @@ async function remote(from,p){
     peers.push({id:from,bots})
     syncNames(bots)
     if (changed) await persist()
+    await kettu.call('views.refresh',{view:'invite'}).catch(() => {})
     return publish()
   }
   if(!validKey(p.key))return
@@ -798,6 +824,43 @@ function cancel(r, e, why){
     system(r,e,{},why+' 已提交的任务可能仍会运行，迟到的回复不会入群。')
   }
 }
+async function discover(search) {
+  warning=null
+  try{await refreshLocal()}catch{roster=[];warning={code:'bots_unavailable', a:{}}}
+  await refreshHosts()
+  if(search){
+    scan=await uid();peers=[]
+    const activeHosts=hosts.filter(h=>h.online)
+    await Promise.all(activeHosts.map(async h=>{
+      try{await sendPeer(h.id,{op:'list',key:scan})}
+      catch{warning ||= {code:'scan_failed', a:{}}}
+    }))
+  }
+}
+function inviteMember(r,key,role) {
+  const b=available().find(x=>x.key===key)
+  requireInput(b,'refresh_members')
+  requireInput(!r.people.some(x=>x.key===b.key),'already_joined')
+  requireInput(r.people.length<32,'member_limit')
+  let tag=b.handle,n=1
+  while(member(r,tag))tag=b.handle+'_'+(++n)
+  r.people.push({...b,tag,role:cap(role,140)||b.role})
+  system(r, 'joined', {tag, host:b.host, label:b.label})
+}
+function removeMember(r,key) {
+  const b=r.people.find(x=>x.key===key)
+  requireInput(b,'missing_member')
+  cancel(r,'members_changed','成员已变更，停止本轮。')
+  r.people=r.people.filter(x=>x.key!==key)
+  system(r, 'removed', {tag:b.tag})
+}
+async function newRoom(title) {
+  const name=cap(title,32);requireInput(name,'name_required')
+  requireInput(db.rooms.length<20,'group_limit')
+  const room=rec(await uid(),name)
+  db.rooms.unshift(room)
+  return room
+}
 async function ui({view,message:m,frame}){
   if(view!=='room'||!m)return
   const r=byId(db.selected)
@@ -812,17 +875,7 @@ async function ui({view,message:m,frame}){
     }
   }
   if(m.type==='open'||m.type==='scan'){
-    warning=null
-    try{await refreshLocal()}catch{roster=[];warning={code:'bots_unavailable', a:{}}}
-    await refreshHosts()
-    if(m.type==='scan'){
-      scan=await uid();peers=[]
-      const activeHosts=hosts.filter(h=>h.online)
-      await Promise.all(activeHosts.map(async h=>{
-        try{await sendPeer(h.id,{op:'list',key:scan})}
-        catch{warning ||= {code:'scan_failed', a:{}}}
-      }))
-    }
+    await discover(m.type==='scan')
     return publish({},frame)
   }
   if(m.type==='pick'){
@@ -866,10 +919,8 @@ async function ui({view,message:m,frame}){
       r.seen = r.seq
     }
   }else if(m.type==='create'){
-    const name=cap(m.title,32);requireInput(name,'name_required')
-    requireInput(db.rooms.length<20,'group_limit')
-    const room=rec(await uid(),name)
-    db.rooms.unshift(room);db.selected=room.id
+    const room = await newRoom(m.title)
+    db.selected = room.id
   }else if(m.type==='rename'){
     requireInput(cap(m.title,32),'name_required');r.title=cap(m.title,32)
   }else if(m.type==='share'){
@@ -880,20 +931,9 @@ async function ui({view,message:m,frame}){
       db.shared.push({host:m.host,id:m.id})
     }else db.jobs=db.jobs.filter(j=>j.from!==m.host||j.id!==m.id)
   }else if(m.type==='invite'){
-    const b=available().find(x=>x.key===m.key)
-    requireInput(b,'refresh_members')
-    requireInput(!r.people.some(x=>x.key===b.key),'already_joined')
-    requireInput(r.people.length<32,'member_limit')
-    let tag=b.handle,n=1
-    while(member(r,tag))tag=b.handle+'_'+(++n)
-    r.people.push({...b,tag,role:cap(m.role,140)||b.role})
-    system(r, 'joined', {tag, host:b.host, label:b.label})
+    inviteMember(r,m.key,m.role)
   }else if(m.type==='remove'){
-    const b=r.people.find(x=>x.key===m.key)
-    requireInput(b,'missing_member')
-    cancel(r,'members_changed','成员已变更，停止本轮。')
-    r.people=r.people.filter(x=>x.key!==m.key)
-    system(r, 'removed', {tag:b.tag})
+    removeMember(r,m.key)
   }else if(m.type==='authorize'){
     const b=r.people.find(x=>x.key===m.key)
     requireInput(b,'missing_member')
@@ -947,7 +987,14 @@ function pageError(message, e) {
   return error
 }
 // Android/iOS Workbench: the native panel talks to the same host-side rooms.
-const openView=(view,id)=>({view,params:{group:id}})
+const openView=(view,id,params={})=>({view,params:{group:id,...params}})
+// Row IDs are bounded and remain tied to the host and Bot, even if the roster reorders.
+const nativeKeys = new Map()
+let prefix
+function nativeKey(bot) {
+  if (!nativeKeys.has(bot.key)) nativeKeys.set(bot.key, 'b' + prefix + '-' + nativeKeys.size)
+  return nativeKeys.get(bot.key)
+}
 function nativeRequest(locale, fn) {
   return enqueue(fn).catch(error => {
     const {code, a} = error.problem || {code:'unexpected'}
@@ -1011,6 +1058,7 @@ function historyRow(r, m, locale) {
   const b = mine ? null : member(r, m.tag)
   const row = {
     id, icon:mine ? 'user' : 'sparkles',
+    actions:[{id:'full',label:t(locale,'full'),open:openView('message',r.id,{id:String(m.id)})}],
     title:mine ? t(locale, 'me') : cap(m.who || b?.name || m.tag, 200),
     subtitle:cap(preview(m.text), 300), end:shortTime(m.at, locale)
   }
@@ -1033,7 +1081,10 @@ function historyView(r, locale) {
     },
     actions:[
       {id:'write', label:t(locale, 'write'), primary:true, disabled:!n, open:openView('compose', r.id)},
-      {id:'choose', label:t(locale, 'switch_group'), open:{view:'groups'}}
+      {id:'choose', label:t(locale, 'switch_group'), open:{view:'groups'}},
+      {id:'members',label:t(locale,'roster'),open:openView('members',r.id)},
+      ...(round ? [{id:'stop-'+round.token,label:t(locale,'stop'),destructive:true,
+        confirm:t(locale,'stop_confirm')}] : [])
     ]
   }
 }
@@ -1059,7 +1110,7 @@ function groupRow(r, locale) {
   if (last) row.end = shortTime(last.at, locale)
   return row
 }
-function composeView(r, locale) {
+function composeView(r, locale, to) {
   const disabled = !r.people.length
   const limit = 300 - t(locale, 'quota', {tags:''}).length
   let tags = ''
@@ -1077,40 +1128,134 @@ function composeView(r, locale) {
     fields:[{
       key:'text', type:'text', label:t(locale, 'message'), required:true, lines:5,
       maxLength:1800, description, placeholder:t(locale, 'placeholder')
+    },{
+      key:'to', type:'choice', label:t(locale,'target'), value:to || 'auto',
+      options:[{value:'auto',label:t(locale,'automatic')},{value:'all',label:t(locale,'all')},
+        ...r.people.map(b => ({value:nativeKey(b),label:cap('@'+b.tag+' · '+b.name,80)}))]
     }],
     submit:{id:'send', label:t(locale, 'send'), primary:true, disabled}
   }
 }
+function messageView(r, id, locale) {
+  const m = r.log.find(x => String(x.id) === id && x.kind !== 'system')
+  const back = {id:'history',label:t(locale,'history'),open:openView('history',r.id)}
+  if (!m) return {title:t(locale,'missing_message'),actions:[back]}
+  const b = member(r,m.tag)
+  const source = m.source || b?.host
+  const computer = source === SELF ? t(locale,'local') : m.source || b?.label
+  const actions = [back]
+  if (b) actions.unshift({id:'reply',label:t(locale,'reply'),primary:true,
+    open:openView('compose',r.id,{to:nativeKey(b)})})
+  const fields = [{label:t(locale,'group'),value:groupTitle(r,locale)}]
+  if (m.replyTo) fields.push({label:t(locale,'replyTo'),value:'#'+m.replyTo})
+  if (m.mode) fields.push({label:t(locale,'method'),value:t(locale,m.mode)})
+  return {
+    title:m.kind === 'owner' ? t(locale,'me') : m.who || m.tag,
+    subtitle:[m.tag && '@'+m.tag,computer,shortTime(m.at,locale),m.cut && t(locale,'cut')].filter(Boolean).join(' · '),
+    fields, body:m.text, actions
+  }
+}
+function peopleView(r, inviting, locale) {
+  const entries = inviting ? available().filter(b => !r.people.some(p => p.key === b.key)) : r.people
+  const rows = entries.map(b => {
+    const id = nativeKey(b), tag = b.tag || b.handle
+    const computer = b.host === SELF ? t(locale,'local') : b.label
+    const state = memberState(b)
+    return {
+      id, title:b.name, subtitle:cap(['@'+tag,computer,b.role].filter(Boolean).join(' · '),300),
+      badges:[{text:t(locale,state),tone:state === 'ok' ? 'success' : 'neutral'}],
+      actions:inviting ? [{id:'add',label:t(locale,'add'),disabled:r.people.length >= 32}] : [
+        {id:'write',label:t(locale,'write'),open:openView('compose',r.id,{to:id})},
+        {id:'remove',label:t(locale,'remove'),destructive:true,confirm:t(locale,'remove_confirm',{tag})}
+      ]
+    }
+  })
+  const scope = [groupTitle(r,locale)]
+  if (warning) scope.push(cap(t(locale,warning.code),80))
+  return {scope,rows,
+    empty:inviting ? {title:t(locale,'none_available'),description:t(locale,'eligible')} :
+      {title:t(locale,'no_people'),description:t(locale,'invite_hint')},
+    actions:[inviting ? {id:'scan',label:t(locale,'scan')} :
+      {id:'invite',label:t(locale,'invite'),primary:true,open:openView('invite',r.id)}]}
+}
 kettu.on('view.data', ({view, params, locale}) => nativeRequest(locale, async () => {
+  prefix ||= await uid()
   if (view === 'groups') return {
     rows:db.rooms.map(r => groupRow(r, locale)),
-    empty:{title:t(locale, 'no_groups'), description:t(locale, 'create_hint')}
+    empty:{title:t(locale, 'no_groups'), description:t(locale, 'create_hint')},
+    actions:[{id:'create',label:t(locale,'create'),open:{view:'new-group'}}]
+  }
+  if (view === 'new-group') return {
+    fields:[{type:'text',key:'title',label:t(locale,'groupName'),maxLength:32,required:true}],
+    submit:{id:'create',label:t(locale,'create'),primary:true}
   }
   const r = byId(params?.group || db.selected)
   requireInput(r, 'missing_group')
+  if (view === 'members' || view === 'invite') {
+    await discover(false)
+    return peopleView(r,view === 'invite',locale)
+  }
+  if (view === 'message') return messageView(r,params?.id,locale)
+  if (view === 'compose') {
+    if (params?.to) requireInput(r.people.some(b => nativeKey(b) === params.to),'missing_member')
+    return composeView(r,locale,params?.to)
+  }
   if (view === 'history') await markSeen(r,r.seq)
-  return view === 'compose' ? composeView(r, locale) : historyView(r, locale)
+  return historyView(r,locale)
 }))
-kettu.on('view.action', ({view, action, params, values, locale}) => nativeRequest(locale, async () => {
-  if (view !== 'compose' || action !== 'send') return {error:t(locale, 'reopen')}
-  const r = byId(params?.group)
-  if (!r) return {error:t(locale, 'missing_group')}
+async function nativePost(r, values, locale) {
   const sent = {notice:t(locale, 'sent'), open:openView('history', r.id)}
-  const text = cap(values?.text,1800)
-  if (r.log.some(m => m.native && m.text === text && now() - m.at < 2000)) return sent
-  let input
-  try {
-    input = messageInput(r, values?.text)
-  } catch (e) {
-    if (!e.problem) throw e
-    return {error:cap(t(locale, e.problem.code, e.problem.a), 300)}
+  const text = cap(values?.text,1800), to = values?.to || 'auto'
+  const target = r.people.find(b => nativeKey(b) === to)
+  requireInput(to === 'auto' || to === 'all' || target,'missing_member')
+  const recipient = target?.key || to
+  if (r.log.some(m => m.native === recipient && m.text === text && now() - m.at < 2000)) return sent
+  const input = messageInput(r,text)
+  if (to !== 'auto') {
+    input.tags = target ? [target.tag] : r.people.map(b => b.tag)
+    input.mode = target ? 'mention' : 'all'
   }
   say(r, '我', input.text, '', 'owner')
-  r.log.at(-1).native = true
+  r.log.at(-1).native = recipient
   r.pending.push({...input, seq:r.seq})
   await commit()
   if (!r.active) await begin(r)
   return sent
+}
+kettu.on('view.action', ({view, action, params, values, row, locale}) => nativeRequest(locale, async () => {
+  try {
+    if (view === 'new-group' && action === 'create') {
+      const room = await newRoom(values?.title)
+      if (!byId(db.selected)) db.selected = room.id
+      await commit()
+      return {open:openView('history',room.id)}
+    }
+    const r = byId(params?.group || db.selected)
+    requireInput(r,'missing_group')
+    if (view === 'compose' && action === 'send') return await nativePost(r,values,locale)
+    if (view === 'history' && action.startsWith('stop-')) {
+      requireInput(r.active && action === 'stop-'+r.active.token,'stale_round')
+      cancel(r,'stopped','群主已停止后续发言。')
+    } else if (view === 'members' && action === 'remove') {
+      const b = r.people.find(bot => nativeKeys.get(bot.key) === row && row)
+      requireInput(b,'missing_member')
+      removeMember(r,b.key)
+    } else if (view === 'invite' && action === 'add') {
+      await discover(false)
+      const b = available().find(bot => nativeKeys.get(bot.key) === row && row)
+      requireInput(b,'refresh_members')
+      inviteMember(r,b.key)
+    } else if (view === 'invite' && action === 'scan') {
+      await discover(true)
+      await publish()
+      return warning ? {error:t(locale,warning.code)} : {}
+    } else return {error:t(locale,'reopen')}
+    await commit()
+    return {}
+  } catch (e) {
+    if (!e.problem) throw e
+    return {error:cap(t(locale,e.problem.code,e.problem.a),300)}
+  }
 }))
 // Optional main-chat tool. The caller cannot supply its own Bot identity.
 // A group must explicitly allow that member to post. Only the proposed public question travels.

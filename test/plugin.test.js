@@ -285,8 +285,8 @@ for (const locale of ['zh-CN','en-US']) {
     assert.equal(ready.empty.title, zh ? '还没有消息' : 'No messages yet')
     assert.equal(ready.actions[0].primary, true)
     assert.equal(ready.actions[0].disabled, false)
-    assert.deepEqual(ready.actions.map(a => a.open.view), ['compose','groups'])
-    assert.deepEqual(ready.actions.map(a => a.label), zh ? ['发消息','切换群聊'] : ['Send a message','Switch group'])
+    assert.deepEqual(ready.actions.map(a => a.open.view), ['compose','groups','members'])
+    assert.deepEqual(ready.actions.map(a => a.label), zh ? ['发消息','切换群聊','群成员'] : ['Send a message','Switch group','Members'])
     await w.send('@ada @ben **hello**')
     const live = await history()
     checkList(live)
@@ -451,7 +451,7 @@ for (const locale of ['zh-TW','en']) {
     assert.equal(list.rows.length, 2)
     assert.equal(list.rows[1].subtitle.length, 300)
     assert.ok(list.rows[1].subtitle.startsWith(zh ? 'Ben：Ready ' : 'Ben: Ready '))
-    assert.equal(list.actions, undefined)
+    assert.equal(list.actions[0].open.view,'new-group')
     const empty = world({storage:{'groups-v3':{rooms:[], shared:[], jobs:[]}}})
     const none = await view(empty, 'groups', locale)
     assert.deepEqual(none.rows, [])
@@ -490,7 +490,7 @@ for (const locale of ['zh-CN','en-GB']) {
     await w.ui('rename', {title:'Alpha'})
     const form = await view(w, 'compose', locale)
     assert.deepEqual(form.scope, ['Alpha'])
-    assert.equal(form.fields.length, 1)
+    assert.equal(form.fields.length, 2)
     const [field] = form.fields
     assert.equal(field.type, 'text')
     assert.equal(field.key, 'text')
@@ -560,7 +560,7 @@ test('Kettu loads the localized catalog, original views and bilingual tool descr
   const { entry, manifest } = world().plugin
   assert.equal(manifest.version, '0.3.2')
   assert.equal(typeof manifest.description, 'string')
-  assert.deepEqual(entry.views.map(v => v.id), ['room','history','groups','compose'])
+  assert.deepEqual(entry.views.map(v => v.id), ['room','history','groups','compose','message','members','invite','new-group'])
   for (const texts of [entry.title, entry.description, ...entry.views.map(v => v.title)]) {
     assert.match(texts['zh-CN'], /\p{Script=Han}/u)
     assert.match(texts.en, /[a-z]/i)

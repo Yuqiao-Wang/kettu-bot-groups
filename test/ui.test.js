@@ -27,7 +27,8 @@ test('page translations match placeholders and cover all script codes', async ()
   }
   const keys = await inspect('Object.keys(messages)')({})
   const nativeOnly = new Set(['quota','sent','no_groups','create_hint','read','write','switch_group',
-    'invite_hint','first_hint','next','queued','host','live','incomplete'])
+    'group','roster','full','replyTo','method','history','missing_message','none_available','eligible',
+    'remove_confirm','target','automatic','stop_confirm','invite_hint','first_hint','next','queued','host','live','incomplete'])
   for (const key of keys) if (!nativeOnly.has(key)) assert.ok(messages[key], key)
   const group = {id:'home', title:'我的群聊'}
   language('zh-TW')
