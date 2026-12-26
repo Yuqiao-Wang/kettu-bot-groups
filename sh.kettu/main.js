@@ -16,6 +16,12 @@ const available=()=>roster.concat(peers.flatMap(p=>p.bots))
 const validKey=s=>typeof s==='string' && /^[a-f0-9]{24}$/i.test(s)
 // Each entry pairs Chinese and English. Only values supplied by the caller are interpolated.
 const messages = {
+  message: ['消息', 'Message'],
+  placeholder: ['发消息；输入 @ 点名成员，不点名则自动选择', 'Message the group. Type @ to mention, or let the group pick'],
+  quota: ['发给 Bot 会使用模型额度。', 'Sending to Bots uses model quota.'],
+  send: ['发送', 'Send'],
+  sent: ['已发送', 'Sent'],
+  reopen: ['操作不可用。请重新打开发消息表单。', 'This action is unavailable. Reopen the message form.'],
   no_groups: ['还没有群聊', 'No groups yet'],
   create_hint: ['新建一个群，把 Bot 拉进来', 'Create a group and invite Bots.'],
   read: ['进入', 'Open'],
@@ -813,32 +819,50 @@ function groupRow(r, locale) {
   if (last) row.end = shortTime(last.at, locale)
   return row
 }
-kettu.on('view.data',({view,params,locale}={})=>nativeRequest(locale, async()=>{
-  const g=byId(params?.group||db.selected)
-  if(view==='groups')return {
+function composeView(r, locale) {
+  const disabled = !r.people.length
+  let description = t(locale, disabled ? 'no_members' : 'quota')
+  for (const b of r.people) {
+    const handle = ' @' + b.tag
+    if (description.length + handle.length > 299) {
+      description += '…'
+      break
+    }
+    description += handle
+  }
+  return {
+    scope:[groupTitle(r, locale)],
+    fields:[{
+      key:'text', type:'text', label:t(locale, 'message'), required:true, lines:5,
+      maxLength:1800, description, placeholder:t(locale, 'placeholder')
+    }],
+    submit:{id:'send', label:t(locale, 'send'), primary:true, disabled}
+  }
+}
+kettu.on('view.data', ({view, params, locale}) => nativeRequest(locale, () => {
+  if (view === 'groups') return {
     rows:db.rooms.map(r => groupRow(r, locale)),
     empty:{title:t(locale, 'no_groups'), description:t(locale, 'create_hint')}
   }
-  requireInput(g, 'missing_group')
-  if(view==='compose')return {
-    fields:[{key:'text',type:'text',label:g.title+' · 发消息',required:true,lines:5,maxLength:1800,
-      description:g.people.map(m=>'@'+m.tag+' '+m.name).join(' · ').slice(0,290)||'请先在电脑上邀请成员',placeholder:'输入消息，或用 @代号 点名'}],
-    submit:{id:'send',label:'发送到群聊',disabled:!g.people.length,confirm:'消息将发给本群相关成员，可能使用模型额度。'}
-  }
-  return historyView(g, locale)
+  const r = byId(params?.group || db.selected)
+  requireInput(r, 'missing_group')
+  return view === 'compose' ? composeView(r, locale) : historyView(r, locale)
 }))
-kettu.on('view.action',({view,action,params,values})=>enqueue(async()=>{
-  const g=byId(params?.group)
-  if(!g||view!=='compose'||action!=='send')return {error:'请重新打开群聊。'}
-  const text=cap(values?.text,1800)
-  if(!text||!g.people.length||g.pending.length>=8)return {error:'请输入消息，确认群里有成员且队列未满。'}
-  const explicit=mentions(text)
-  const tags=explicit.includes('all')||/[@＠]所有人/.test(text)?g.people.map(x=>x.tag):explicit
-  if(tags.some(t=>!member(g,t))||(!tags.length&&/(?:^|\s)[@＠]/.test(text)))return {error:'请使用成员的群内代号。'}
-  say(g,'我',text,'','owner')
-  g.pending.push({text,tags,seq:g.seq})
+kettu.on('view.action', ({view, action, params, values, locale}) => nativeRequest(locale, async () => {
+  if (view !== 'compose' || action !== 'send') return {error:t(locale, 'reopen')}
+  const r = byId(params?.group)
+  if (!r) return {error:t(locale, 'missing_group')}
+  let input
+  try {
+    input = messageInput(r, values?.text)
+  } catch (e) {
+    if (!e.problem) throw e
+    return {error:cap(t(locale, e.problem.code, e.problem.a), 300)}
+  }
+  say(r, '我', input.text, '', 'owner')
+  r.pending.push({...input, seq:r.seq})
   await commit()
-  return {notice:'消息已加入队列',open:openView('history',g.id)}
+  return {notice:t(locale, 'sent'), open:openView('history', r.id)}
 }))
 // Optional main-chat tool. The caller cannot supply its own Bot identity.
 // A group must explicitly allow that member to post. Only the proposed public question travels.

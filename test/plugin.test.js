@@ -391,7 +391,7 @@ const errors = [
   'bots_unavailable','hosts_unavailable','scan_failed','storage_read','storage_write','missing_group',
   'switched','name_required','group_limit','missing_host','refresh_local','refresh_members','already_joined',
   'member_limit','missing_member','stale_round','no_members','no_text','queue_full','invalid_client',
-  'unknown_tag','invalid_mention','unexpected'
+  'unknown_tag','invalid_mention','reopen','unexpected'
 ]
 
 test('all events and failure reasons render in both languages through history', async () => {
@@ -493,4 +493,85 @@ test('changes refresh all open native views, never from a data request', async (
   w.state.status = 'waiting_user'
   await w.wake()
   assert.ok(w.plugin.refreshes.some(request => !request.view && !request.params))
+})
+
+function submit(w, locale, text, group = 'home', action = 'send') {
+  return w.plugin.hook('view.action', {view:'compose', action, locale, params:{group}, values:{text}})
+}
+
+for (const locale of ['zh-CN','en-GB']) {
+  const zh = locale === 'zh-CN'
+  test('compose explains missing members, lists handles and preserves delayed dispatch in ' + locale, async () => {
+    const w = world()
+    const empty = await view(w, 'compose', locale)
+    assert.ok(empty.submit.disabled)
+    assert.match(empty.fields[0].description, zh ? /邀请 Bot/ : /Invite a Bot/)
+    assert.match((await submit(w, locale, 'hello')).error, zh ? /没有成员/ : /no members/)
+    await w.invite()
+    await w.ui('rename', {title:'Alpha'})
+    const form = await view(w, 'compose', locale)
+    assert.deepEqual(form.scope, ['Alpha'])
+    assert.equal(form.fields.length, 1)
+    const [field] = form.fields
+    assert.equal(field.type, 'text')
+    assert.equal(field.key, 'text')
+    assert.equal(field.required, true)
+    assert.equal(field.label, zh ? '消息' : 'Message')
+    assert.ok(field.lines >= 2 && field.lines <= 20)
+    assert.equal(field.maxLength, 1800)
+    assert.match(field.description, /@ada.*@ben/)
+    assert.match(field.description, zh ? /模型额度/ : /model quota/)
+    assert.match(field.placeholder, /@/)
+    assert.equal(form.submit.label, zh ? '发送' : 'Send')
+    assert.equal(form.submit.disabled, false)
+    assert.ok(form.submit.primary)
+    assert.ok(!('confirm' in form.submit))
+    const text = '@ben ' + 'z'.repeat(1795)
+    const result = await submit(w, locale, text)
+    assert.equal(result.notice, zh ? '已发送' : 'Sent')
+    assert.deepEqual(result.open, {view:'history', params:{group:'home'}})
+    assert.equal(w.state.handoffs.length, 0)
+    assert.deepEqual(w.last().room.pending, [w.last().room.log.at(-1).id])
+    assert.equal(w.last().room.log.at(-1).text, text)
+    await w.plugin.advance(3600)
+    assert.equal(w.state.handoffs.length, 1)
+    assert.equal(w.state.handoffs[0].bot, 'b')
+  })
+
+  test('compose distinguishes invalid actions, text, mentions and a full queue in ' + locale, async () => {
+    const w = world()
+    await w.invite()
+    assert.match((await submit(w, locale, 'hi', 'other')).error, zh ? /找不到这个群聊/ : /Group not found/)
+    assert.match((await submit(w, locale, 'hi', 'home', 'other')).error, zh ? /操作不可用/ : /unavailable/)
+    assert.match((await submit(w, locale, '  ')).error, zh ? /请输入消息/ : /Enter a message/)
+    assert.match((await submit(w, locale, '@')).error, zh ? /群内代号/ : /handle/)
+    assert.equal((await submit(w, locale, '@ghost')).error,
+      zh ? '找不到 @ghost，请从列表里选' : 'No member @ghost. Pick one from the list')
+    assert.ok((await submit(w, locale, '@' + 'a'.repeat(1700))).error.length <= 300)
+    assert.ok(w.last().room.log.every(m => m.kind === 'system'))
+    for (let i = 0; i < 8; i++) assert.ok((await submit(w, locale, '@ada hi')).notice)
+    assert.match((await submit(w, locale, '@ada hi')).error, zh ? /待处理消息过多/ : /queue is full/)
+    assert.equal(w.last().room.pending.length, 8)
+  })
+}
+
+test('longest member lists keep full handles and quota text within view limits', async () => {
+  const w = world()
+  w.state.bots = Array.from({length:32}, (_, i) => ({
+    id:String(i), handle:'a'.repeat(30) + String(i).padStart(2,'0'), name:'a'.repeat(48)
+  }))
+  await w.invite(32)
+  for (const locale of ['zh','en','de']) {
+    const field = (await view(w,'compose',locale)).fields[0]
+    assert.ok(field.description.length <= 300)
+    assert.match(field.description, /模型额度|model quota/)
+    assert.match(field.description, /…$/)
+    for (const tag of field.description.match(/@\w+/g)) assert.equal(tag.length, 33)
+  }
+  await w.send('@all hi')
+  for (const locale of ['zh','en']) {
+    const data = await view(w,'history',locale)
+    checkList(data)
+    assert.ok(data.rows[0].subtitle.length >= 290)
+  }
 })
