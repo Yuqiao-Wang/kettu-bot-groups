@@ -208,10 +208,12 @@ function alertBox(error, warning = false) {
 
 function empty(room) {
   const none = !room.people.length
+  const hint = room.replyMode === 'mention' ? 'mentionPrompt' :
+    room.replyMode === 'all' ? 'allPrompt' : 'firstMessageHint'
   return h('div', {class:'state-box',id:'empty'},
     box('mark', icon(none ? 'users' : 'group',24)),
     h('h3', {}, t(none ? 'firstMember' : 'firstMessage')),
-    h('p', {}, t(none ? 'firstMemberHint' : 'firstMessageHint')),
+    h('p', {}, t(none ? 'firstMemberHint' : hint)),
     none ? button('inviteMembers','plus',e => openDialog('inviteMembers',e.currentTarget),'primary')
       : box('ideas',room.people.map(b => h('button',{key:b.key,onclick:() => ui.mention(b.tag)},
         botAvatar(b,24), '@' + b.tag))),

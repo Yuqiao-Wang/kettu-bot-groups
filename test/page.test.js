@@ -447,3 +447,14 @@ test('new group suggests selected names until the user edits the title', ctx => 
   click(button(dialog(),'新建'))
   assert.deepEqual(sent,[{type:'create',title:'My title',room:'home',keys:['a','b']}])
 })
+
+test('a recovered Bot list clears the refresh notice as well as the banner',ctx => {
+  const {ui} = page(ctx)
+  ui.ops.run('refresh',[{type:'open'}])
+  ui.data.warning = {code:'bots_unavailable',a:{}}
+  ui.ops.receive(ui.data)
+  assert.equal(ui.ops.notice('refresh'),null)
+  ui.data.warning = null
+  ui.ops.receive({...ui.data,sync:true})
+  assert.equal(ui.ops.notice('refresh'),null)
+})

@@ -49,6 +49,12 @@ export function operations(ui) {
   }
 
   function receive(msg) {
+    if (msg.sync && msg.warning?.code !== 'bots_unavailable') {
+      for (const place of ['refresh','dialog']) {
+        const key = address(place)
+        if (feedback.get(key)?.error?.code === 'bots_unavailable') feedback.delete(key)
+      }
+    }
     if (!job || msg.sync || msg.accepted || msg.error?.client != null) return false
     const {type, id} = job.command
     const refresh = type === 'open' || type === 'scan'
