@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { loadPlugin } from '@kettuai/plugin-api/testing'
+import { readFileSync } from 'node:fs'
+import { loadPlugin, loadPluginFromSource } from '@kettuai/plugin-api/testing'
 
 const bots = [
   { id: 'a', handle: 'ada', name: 'Ada', description: 'database', mainSessionId: 'ada-chat' },
@@ -258,4 +259,181 @@ test('send rejection identifies the client, and uncoded tool failures keep their
   const failure = (await w.send('@ada hello')).room.log.at(-1)
   assert.equal(failure.e, 'unfinished')
   assert.deepEqual(failure.a, {tag:'ada', reason:'raw', detail:w.state.refusal})
+})
+
+function view(w, id, locale, group = 'home') {
+  return w.plugin.hook('view.data', {view:id, locale, params:{group}})
+}
+
+function fromRoom(fields) {
+  const room = {
+    id:'home', title:'Alpha', memory:'', people:[], log:[], pending:[], seq:0, ...fields
+  }
+  return world({storage:{
+    'groups-v3':{rooms:['home'], selected:'home', shared:[], jobs:[]},
+    'groups-v3-home':room
+  }})
+}
+
+function checkList(data) {
+  assert.ok((data.actions || []).length <= 12)
+  assert.ok((data.scope || []).length <= 4)
+  for (const part of data.scope || []) assert.ok(part.length <= 80)
+  assert.ok(data.rows.length <= 5000)
+  assert.equal(new Set(data.rows.map(row => row.id)).size, data.rows.length)
+  for (const row of data.rows) {
+    assert.ok(row.id.length <= 128)
+    assert.ok(row.title.length > 0 && row.title.length <= 200)
+    assert.ok((row.subtitle || '').length <= 300)
+    assert.ok((row.end || '').length <= 40)
+    assert.ok((row.actions || []).length <= 4)
+    assert.ok((row.badges || []).length <= 4)
+    for (const badge of row.badges || []) assert.ok(badge.text.length <= 40)
+    for (const action of [...(row.actions || []), ...(data.actions || [])]) {
+      assert.ok(action.label.length <= 60)
+    }
+  }
+}
+
+for (const locale of ['zh-CN','en-US']) {
+  const zh = locale === 'zh-CN'
+  test('history guides the first conversation and follows live progress in ' + locale, async () => {
+    const w = world()
+    const history = () => view(w, 'history', locale)
+    const first = await history()
+    assert.deepEqual(first.scope, zh ? ['我的群聊','0 位成员'] : ['My group','0 members'])
+    assert.deepEqual(first.rows, [])
+    assert.equal(first.empty.title, zh ? '还没有成员' : 'No members yet')
+    assert.equal(first.actions[0].disabled, true)
+    await w.invite()
+    const ready = await history()
+    assert.deepEqual(ready.rows, [])
+    assert.equal(ready.empty.title, zh ? '还没有消息' : 'No messages yet')
+    assert.equal(ready.actions[0].primary, true)
+    assert.equal(ready.actions[0].disabled, false)
+    assert.deepEqual(ready.actions.map(a => a.open.view), ['compose','groups'])
+    assert.deepEqual(ready.actions.map(a => a.label), zh ? ['发消息','切换群聊'] : ['Send a message','Switch group'])
+    await w.send('@ada @ben **hello**')
+    const live = await history()
+    checkList(live)
+    const [status, owner, join] = live.rows
+    assert.equal(status.icon, 'play')
+    assert.equal(status.since, w.plugin.clock.now)
+    assert.equal(status.title, zh ? 'ada 正在回复' : 'ada is replying')
+    assert.equal(status.subtitle, zh ? '你点名 · ben 排队中' : 'Mentioned · ben is queued')
+    assert.equal(status.badges[0].text, zh ? '进行中' : 'In progress')
+    assert.equal(owner.icon, 'user')
+    assert.equal(owner.title, zh ? '我' : 'Me')
+    assert.equal(owner.subtitle, '@ada @ben hello')
+    assert.equal(owner.end, '09:05')
+    assert.equal(join.icon, 'info')
+    assert.equal(join.title, zh ? '@ben 加入群聊 · 本机' : '@ben joined · This computer')
+    w.state.status = 'waiting_user'
+    await w.wake()
+    const waiting = (await history()).rows[0]
+    assert.equal(waiting.title, zh ? 'ada 等你确认' : 'ada needs you')
+    assert.equal(waiting.badges[0].tone, 'warning')
+    w.state.status = 'delivered'
+    w.state.reply = '# Title\n- **bold** [link](https://example.org) \x60code\x60\n' + 'x'.repeat(400)
+    await w.wake()
+    const reply = (await history()).rows[1]
+    assert.equal(reply.title, 'Ada')
+    assert.equal(reply.icon, 'sparkles')
+    assert.equal(reply.end, '09:05')
+    assert.equal(reply.subtitle.length, 300)
+    assert.match(reply.subtitle, /^Title bold link code x+$/)
+  })
+
+  test('history preserves legacy notices, dates and bounded remote previews in ' + locale, async () => {
+    const w = fromRoom({
+      people:[{tag:'ben', host:'laptop', label:'L'.repeat(60)}],
+      log:[
+        {id:1, kind:'system', text:'旧版通知'},
+        {id:2, kind:'owner', text:'old', at:new Date(2026,11,22).getTime()},
+        {id:3, kind:'bot', tag:'ben', who:'Ben', text:'yes', at:new Date(2026,11,24,23,50).getTime()},
+        {id:4, kind:'system', e:'unfinished', a:{tag:'ben', reason:'raw', detail:'x'.repeat(500)}}
+      ]
+    })
+    const data = await view(w, 'history', locale)
+    checkList(data)
+    const [failure, remote, owner, legacy] = data.rows
+    assert.equal(failure.title.length, 200)
+    assert.equal(failure.icon, 'alert')
+    assert.equal(failure.badges[0].tone, 'danger')
+    assert.equal(remote.badges[0].text, 'L'.repeat(40))
+    assert.equal(remote.end, zh ? '昨天' : 'Yesterday')
+    assert.equal(owner.end, zh ? '12月22日' : '12/22')
+    assert.equal(legacy.title, '旧版通知')
+  })
+
+  test('native missing group and unreadable storage give a next step in ' + locale, async () => {
+    const broken = world({storage:{'groups-v3':{rooms:['lost']}}})
+    for (const id of ['history','compose']) {
+      await assert.rejects(view(world(), id, locale, 'missing'), zh ? /重新选择/ : /Pick another/)
+    }
+    for (const id of ['history','compose','groups']) {
+      await assert.rejects(view(broken, id, locale), zh ? /重新加载/ : /Reload/)
+    }
+  })
+}
+
+const reasons = [
+  'failed','expired','cancelled','approval_timeout','timeout','left','empty','remote','unknown_submit',
+  'unavailable','missing_request','wrong_request','invalid_data','invalid_roster','invalid_page','raw'
+]
+const events = [
+  ['joined',{tag:'ada',host:'local',label:'本机'}], ['removed',{tag:'ada'}],
+  ['picked',{mode:'model',tags:['ada','ben']}], ['picked',{mode:'keyword',tags:['cy']}],
+  ['no_match'], ['stopped'], ['members_changed'], ['help_disabled'], ['not_forwarded'], ['route_timeout'],
+  ...reasons.map(reason => ['unfinished',{tag:'ada', reason, detail:'Original tool error'}])
+]
+const errors = [
+  'bots_unavailable','hosts_unavailable','scan_failed','storage_read','storage_write','missing_group',
+  'switched','name_required','group_limit','missing_host','refresh_local','refresh_members','already_joined',
+  'member_limit','missing_member','stale_round','no_members','no_text','queue_full','invalid_client',
+  'unknown_tag','invalid_mention','unexpected'
+]
+
+test('all events and failure reasons render in both languages through history', async () => {
+  const w = fromRoom({log:events.map(([e,a = {}],id) => ({kind:'system', text:'原文', id, e, a}))})
+  const zh = (await view(w,'history','zh-Hant')).rows.reverse()
+  const en = (await view(w,'history','fr')).rows.reverse()
+  assert.equal(en.length, events.length)
+  assert.equal(zh.length, events.length)
+  for (const [i,[code]] of events.entries()) {
+    assert.match(zh[i].title, /\p{Script=Han}/u)
+    assert.doesNotMatch(en[i].title, /原文|\p{Script=Han}|undefined|\{\w+\}/u)
+    assert.match(en[i].title, /[a-z]/i)
+    if (code === 'unfinished') {
+      assert.match(en[i].title, /^@ada did not finish: .+/)
+      assert.equal(zh[i].badges[0].tone, 'danger')
+    }
+  }
+  assert.equal(en[2].title, 'Picked by model: @ada, @ben')
+  assert.equal(zh[3].title, '按职责匹配：@cy')
+  assert.match(en.at(-1).title, /Original tool error$/)
+  assert.equal(w.plugin.refreshes.length, 0)
+})
+
+test('dictionary entries have matching placeholders and every error has bilingual copy', async () => {
+  // Expose the private table to the test only, without adding a production tool.
+  const harness = loadPluginFromSource({
+    manifest: JSON.parse(readFileSync('plugin.json','utf8')),
+    source: readFileSync('sh.kettu/main.js','utf8') + '\nexports.group_help = () => JSON.stringify(messages)'
+  })
+  const copy = JSON.parse(await harness.tool('group_help', {op:'list'}))
+  const fields = text => (text.match(/\{\w+\}/g) || []).sort()
+  for (const [key, pair] of Object.entries(copy)) {
+    assert.equal(pair.length, 2, key)
+    assert.ok(pair.every(text => typeof text === 'string' && text.trim().length), key)
+    assert.doesNotMatch(pair[1], /\p{Script=Han}/u, key)
+    assert.deepEqual(fields(pair[0]), fields(pair[1]), key)
+  }
+  for (const key of [...errors, ...reasons, ...events.map(([e]) => e)]) {
+    assert.ok(copy[key], key)
+    if (errors.includes(key)) {
+      assert.match(copy[key][0], /\p{Script=Han}/u, key)
+      assert.match(copy[key][1], /[a-z]/i, key)
+    }
+  }
 })

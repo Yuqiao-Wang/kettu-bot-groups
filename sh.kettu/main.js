@@ -16,6 +16,28 @@ const available=()=>roster.concat(peers.flatMap(p=>p.bots))
 const validKey=s=>typeof s==='string' && /^[a-f0-9]{24}$/i.test(s)
 // Each entry pairs Chinese and English. Only values supplied by the caller are interpolated.
 const messages = {
+  default_group: ['我的群聊', 'My group'],
+  members: ['{n} 位成员', '{n} members'],
+  one_member: ['1 位成员', '1 member'],
+  me: ['我', 'Me'],
+  yesterday: ['昨天', 'Yesterday'],
+  date: ['{month}月{day}日', '{month}/{day}'],
+  live: ['进行中', 'In progress'],
+  needs: ['等你确认', 'Needs you'],
+  incomplete: ['未完成', 'Did not finish'],
+  picking: ['正在选成员', 'Picking members'],
+  next: ['准备下一位成员发言', 'Preparing the next reply'],
+  sending: ['正在邀请 {tag}', 'Inviting {tag}'],
+  working: ['{tag} 正在回复', '{tag} is replying'],
+  queued: ['{tag} 排队中', '{tag} is queued'],
+  approval: ['{tag} 等你确认', '{tag} needs you'],
+  host: ['{tag} 等电脑上线', '{tag} is waiting for the computer'],
+  write: ['发消息', 'Send a message'],
+  switch_group: ['切换群聊', 'Switch group'],
+  no_people: ['还没有成员', 'No members yet'],
+  invite_hint: ['在成员里邀请 Bot，就可以开始提问', 'Invite a Bot in Members to start asking questions.'],
+  no_messages: ['还没有消息', 'No messages yet'],
+  first_hint: ['点发消息，提第一个问题', 'Choose Send a message to ask your first question.'],
   local: ['本机', 'This computer'],
   mention: ['你点名', 'Mentioned'],
   model: ['智能选择', 'Picked by model'],
@@ -680,26 +702,108 @@ function pageError(message, e) {
 }
 // Android/iOS Workbench: the native panel talks to the same host-side rooms.
 const openView=(view,id)=>({view,params:{group:id}})
-kettu.on('view.data',({view,params}={})=>enqueue(async()=>{
+function nativeRequest(locale, fn) {
+  return enqueue(fn).catch(error => {
+    const {code, a} = error.problem || {code:'unexpected'}
+    throw Error(cap(t(locale, code, a), 300))
+  })
+}
+function groupTitle(r, locale) {
+  if (r.id === 'home' && r.title === '我的群聊') return t(locale, 'default_group')
+  return cap(r.title, 80)
+}
+function shortTime(at, locale) {
+  const date = new Date(at)
+  if (!Number.isFinite(date.getTime())) return ''
+  const today = new Date(now())
+  if (date.toDateString() === today.toDateString()) {
+    return [date.getHours(), date.getMinutes()].map(n => String(n).padStart(2, '0')).join(':')
+  }
+  today.setDate(today.getDate() - 1)
+  if (date.toDateString() === today.toDateString()) return t(locale, 'yesterday')
+  return t(locale, 'date', {month:date.getMonth() + 1, day:date.getDate()})
+}
+function preview(text) {
+  return text
+    .replace(/^ *(`{3,}|~{3,}).*$/gm, '')
+    .replace(/^ *(?:#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/(\*\*|__|~~|`|\*)(.+?)\1/g, '$2')
+    .replace(/(^|[\s(])_([^_\n]+)_(?=\s|[.,!?)]|$)/g, '$1$2')
+    .replace(/\s+/g, ' ').trim()
+}
+function statusTitle(round, locale) {
+  if (round.selecting) return t(locale, 'picking')
+  if (!round.current) return t(locale, 'next')
+  const {tag, state} = round.current
+  return t(locale, state === 'needs' ? 'approval' : state, {tag})
+}
+function statusBadge(round, locale) {
+  return round.current?.state === 'needs'
+    ? {text:t(locale, 'needs'), tone:'warning'}
+    : {text:t(locale, 'live'), tone:'info'}
+}
+function statusRow(r, round, locale) {
+  const queue = round.queue.map(tag => t(locale, 'queued', {tag}))
+  return {
+    id:'round', icon:'play', since:round.current?.since ?? r.active.since,
+    title:cap(statusTitle(round, locale), 200),
+    subtitle:cap([t(locale, round.route.mode), ...queue].join(' · '), 300),
+    badges:[statusBadge(round, locale)]
+  }
+}
+function historyRow(r, m, locale) {
+  const id = 'm' + m.id
+  if (m.kind === 'system') {
+    const failure = ['unfinished','route_timeout','no_match','not_forwarded'].includes(m.e)
+    const title = m.e && Object.hasOwn(messages, m.e) ? eventText(locale, m.e, m.a) : m.text
+    const row = { id, icon:failure ? 'alert' : 'info', title:cap(title, 200) }
+    if (failure) row.badges = [{text:t(locale, 'incomplete'), tone:'danger'}]
+    return row
+  }
+  const mine = m.kind === 'owner'
+  const b = mine ? null : member(r, m.tag)
+  const row = {
+    id, icon:mine ? 'user' : 'sparkles',
+    title:mine ? t(locale, 'me') : cap(m.who || b?.name || m.tag, 200),
+    subtitle:cap(preview(m.text), 300), end:shortTime(m.at, locale)
+  }
+  if (b && b.host !== SELF && b.label) row.badges = [{text:cap(b.label, 40)}]
+  return row
+}
+function historyView(r, locale) {
+  const n = r.people.length
+  const round = viewRound(r)
+  // A freshly populated group has join notices but no conversation yet.
+  const log = r.log.every(m => m.e === 'joined') ? [] : r.log.slice(-60)
+  const rows = log.reverse().map(m => historyRow(r, m, locale))
+  if (round) rows.unshift(statusRow(r, round, locale))
+  return {
+    scope:[groupTitle(r, locale), t(locale, n === 1 ? 'one_member' : 'members', {n})],
+    rows,
+    empty: {
+      title:t(locale, n ? 'no_messages' : 'no_people'),
+      description:t(locale, n ? 'first_hint' : 'invite_hint')
+    },
+    actions:[
+      {id:'write', label:t(locale, 'write'), primary:true, disabled:!n, open:openView('compose', r.id)},
+      {id:'choose', label:t(locale, 'switch_group'), open:{view:'groups'}}
+    ]
+  }
+}
+kettu.on('view.data',({view,params,locale}={})=>nativeRequest(locale, async()=>{
   const g=byId(params?.group||db.selected)
   if(view==='groups')return {
     rows:db.rooms.map(x=>({id:x.id,title:x.title,subtitle:x.people.length+' 位成员 · '+(x.note||'查看群聊'),
       actions:[{id:'read',label:'进入',open:openView('history',x.id)}]}))
   }
-  check(g,'找不到这个群聊')
+  requireInput(g, 'missing_group')
   if(view==='compose')return {
     fields:[{key:'text',type:'text',label:g.title+' · 发消息',required:true,lines:5,maxLength:1800,
       description:g.people.map(m=>'@'+m.tag+' '+m.name).join(' · ').slice(0,290)||'请先在电脑上邀请成员',placeholder:'输入消息，或用 @代号 点名'}],
     submit:{id:'send',label:'发送到群聊',disabled:!g.people.length,confirm:'消息将发给本群相关成员，可能使用模型额度。'}
   }
-  return {
-    actions:[{id:'write',label:'发消息',open:openView('compose',g.id),disabled:!g.people.length},
-      {id:'choose',label:'切换群聊',open:{view:'groups'}}],
-    rows:[{id:'room',title:g.title,subtitle:(g.note||'群聊')+' · '+g.people.length+' 位成员'},
-      ...g.log.slice(-60).reverse().map(m=>({id:'m'+m.id,title:(m.tag?'@'+m.tag:m.who)+' · '+m.text.slice(0,128),
-        ...(m.text.length>128?{subtitle:m.text.slice(128,425)}:{})}))],
-    empty:{title:'请先在桌面端建群'}
-  }
+  return historyView(g, locale)
 }))
 kettu.on('view.action',({view,action,params,values})=>enqueue(async()=>{
   const g=byId(params?.group)
