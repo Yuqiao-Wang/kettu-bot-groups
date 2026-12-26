@@ -227,3 +227,83 @@ test('create with a selection is atomic, tags are unique and role defaults are k
   assert.equal(created.room.people[1].role,'frontend')
   assert.equal(created.groups.length,2)
 })
+
+test('a stalled handoff allows a wake, edits and stop without replay or late mutation', {timeout:2000}, async () => {
+  const started = Promise.withResolvers(), held = Promise.withResolvers()
+  let calls = 0
+  const w = world({toolsCall({name}) {
+    if (name === 'list_bots') return {data:{bots:w.state.bots}}
+    if (name === 'handoff_to_bot') {
+      calls++
+      started.resolve()
+      return held.promise
+    }
+    throw Error(name)
+  }})
+  await w.invite()
+  const sending = w.send('@ada hi')
+  await started.promise
+  const token = w.last().round.token
+  w.plugin.clock.now += 12000
+  try {
+    await w.wake()
+    assert.equal(w.last().round.current.state,'sending')
+    assert.equal((await w.ui('rename',{title:'Edited'})).room.title,'Edited')
+    assert.equal((await w.ui('stop',{token})).round,null)
+  } finally {
+    held.resolve({data:{requestId:'late'}})
+    await sending
+  }
+  assert.equal(calls,1)
+  assert.equal(w.room().active,null)
+  assert.equal(w.room().log.at(-1).e,'stopped')
+})
+
+test('a stalled inbound handoff allows revocation without restoring the request', {timeout:2000}, async () => {
+  const started = Promise.withResolvers(), held = Promise.withResolvers()
+  const w = world({toolsCall({name}) {
+    if (name === 'list_bots') return {data:{bots:w.state.bots}}
+    started.resolve()
+    return held.promise
+  }})
+  w.state.hosts = [{id:'desk',name:'desk',online:true}]
+  await w.ui('open')
+  const share = on => w.ui('share',{on,id:'a',host:'desk'})
+  await share(true)
+  const request = {op:'ask',id:'a',key:'a'.repeat(24),body:{text:'hello'}}
+  const inbound = w.receive('desk',request)
+  await started.promise
+  await w.receive('desk',request)
+  assert.equal(w.plugin.remoteSent.at(-1).payload.status,'running')
+  await share(false)
+  held.resolve({data:{requestId:'late'}})
+  await inbound
+  assert.deepEqual(w.plugin.storage.get('groups-v3').jobs,[])
+  assert.equal(w.plugin.remoteSent.at(-1).payload.status,'error')
+})
+
+test('a peer can answer before a slow send acknowledges, without replay', {timeout:2000},async () => {
+  const started = Promise.withResolvers(), held = Promise.withResolvers()
+  const w = world({remoteStreamSend({payload}) {
+    if (payload.op === 'ask') {
+      started.resolve(payload.key)
+      return held.promise
+    }
+  }})
+  w.state.hosts = [{id:'peer',name:'Desk',online:true}]
+  await w.ui('scan')
+  const {key} = w.plugin.remoteSent.at(-1).payload
+  await w.receive('peer',{op:'cards',key,bots:[{id:'r',handle:'rex'}]})
+  await w.ui('invite',{key:w.last().bots.at(-1).key})
+  const sending = w.send('@rex hi')
+  const job = await started.promise
+  await w.ui('rename',{title:'still responsive'})
+  await w.receive('peer',{op:'answer',key:job,status:'waiting_user'})
+  held.resolve()
+  await sending
+  assert.equal(w.last().round.current.state,'needs')
+  assert.equal(w.room().title,'still responsive')
+  await w.receive('peer',{op:'answer',key:job,status:'delivered',text:'ok'})
+  assert.equal(w.room().active,null)
+  assert.equal(w.plugin.remoteSent.filter(m => m.payload.op === 'ask').length,1)
+})

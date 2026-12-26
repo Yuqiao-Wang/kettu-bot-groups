@@ -153,6 +153,11 @@ function problem(code, a = {}, legacy = t('zh', code, a)) {
 function requireInput(valid, code, a) {
   if (!valid) throw problem(code, a)
 }
+// Returning an Outside releases serial immediately. The event can still await its
+// own completion, and all subsequent state changes go through enqueue again.
+class Outside {
+  constructor(promise) { this.promise = promise }
+}
 function enqueue(fn) {
   const task=serial.then(async()=>{
     if (!db) {
@@ -177,7 +182,7 @@ function enqueue(fn) {
     try { return await fn() } finally { schedule() }
   })
   serial=task.catch(()=>{})
-  return task
+  return task.then(value => value instanceof Outside ? value.promise : value)
 }
 function unread(r) {
   return r.log.filter(m => m.kind === 'bot' && m.id > (r.seen ?? r.seq)).length
@@ -210,7 +215,12 @@ async function persist() {
   }catch(e){saved.clear();db=null;throw problem('storage_write')}
 }
 function schedule(){
-  if(timer || !db?.rooms.some(r=>r.active||r.pending.length))return
+  if (!db?.rooms.some(r => r.active || r.pending.length)) {
+    if (timer) clearTimeout(timer)
+    timer = null
+    return
+  }
+  if (timer) return
   timer=setTimeout(()=>{timer=null;enqueue(tick).catch(()=>{})},3500)
 }
 async function tool(name,args) {
@@ -481,7 +491,7 @@ function route(r){
     const targets=valid.length?valid:fallback(g,run.question)
     setTargets(g, failed || !valid.length ? 'keyword' : 'model', targets)
     await commit()
-    if (g.active) await advance(g)
+    if (g.active) return advance(g)
   })
   kettu.call('models.ask',{prompt,format:'json',schema:{type:'object',properties:{tags:{type:'array',items:{type:'string'}}},required:['tags']}})
     .then(v=>finish(v?.json?.tags,false),()=>finish([],true)).catch(()=>{})
@@ -592,20 +602,45 @@ function received(r,data){
   if(!a.queue.length)end(r,'本轮已完成')
   else r.note='下一位 · @'+a.queue[0].tag
 }
-async function contactPeer(r, bot, job, submit) {
-  // Repeat an uncertain submission only with its original key. The receiver deduplicates it.
-  const payload = submit ? {op:'ask', key:job.key, id:bot.id, body:promptFor(r,r.active,bot,job)}
-    : {op:'poll', key:job.key}
-  try {
-    await sendPeer(bot.host, payload)
-    if (submit) {
-      delete job.retrySubmit
-      received(r, {status:'running'})
+// Serialize mutations, but never keep the state lock across a handoff or a poll.
+// A job object is unique to one attempt and cannot survive reload or replacement.
+const inFlight = new WeakSet()
+const earlyAnswer = new WeakSet()
+function dispatch(job, operation, apply) {
+  inFlight.add(job)
+  const finish = (value,error) => enqueue(async () => {
+    inFlight.delete(job)
+    return apply(value,error)
+  })
+  return new Outside(operation.then(value => finish(value),error => finish(null,error)))
+}
+function work(r,b,submit) {
+  const a = r.active, j = a.job
+  const local = b.host === SELF
+  const body = submit && promptFor(r,a,b,j)
+  const operation = local
+    ? submit ? startWork(localBot(b.id),body) : result(b.id,j.request,true)
+    : sendPeer(b.host,submit ? {op:'ask',key:j.key,id:b.id,body} : {op:'poll',key:j.key})
+  return dispatch(j,operation,async (value,error) => {
+    if (byId(r.id)?.active !== a || a.job !== j) return
+    // A peer answer can win the race with the send acknowledgement.
+    if (!local && earlyAnswer.has(j)) {
+      earlyAnswer.delete(j)
+      return
     }
-  } catch {
-    if (submit) job.retrySubmit = true
-    received(r, {status:'waiting_host'})
-  }
+    const prev = r.note, previousSession = j.sid
+    a.phase = 'waiting'
+    if (error && local) failed(r,error)
+    else if (error) {
+      if (submit) j.retrySubmit = true
+      received(r,{status:'waiting_host'})
+    } else if (submit) {
+      if (local) j.request = value
+      delete j.retrySubmit
+      received(r,{status:'running'})
+    } else if (local) received(r,value)
+    if (previousSession !== j.sid || r.note !== prev || r.active?.phase !== 'waiting') await commit()
+  })
 }
 async function advance(r){
   const a=r.active
@@ -617,6 +652,11 @@ async function advance(r){
       await commit()
     }
     return
+  }
+  if (inFlight.has(a.job)) {
+    if (now() - a.since <= 600000) return
+    failed(r,problem('timeout'))
+    return commit()
   }
   if(a.phase==='sending'){failed(r, problem('unknown_submit'));return commit()}
   if(a.phase==='next'){
@@ -631,15 +671,11 @@ async function advance(r){
     await persist()
     // Failure to draw a transient status must not interrupt a persisted handoff.
     await notifyViews().catch(() => {})
-    a.phase = 'waiting'
     if (b.host === SELF) {
-      try {
-        await refreshLocal()
-        j.request = await startWork(localBot(b.id), promptFor(r,a,b,j))
-        received(r, {status:'running'})
-      } catch (e) { failed(r, e) }
-    } else await contactPeer(r,b,j,true)
-    return commit()
+      try { await refreshLocal() }
+      catch (e) { failed(r,e); return commit() }
+    }
+    return work(r,b,true)
   }
   if(a.phase==='waiting'){
     const j=a.job,b=member(r,j.tag)
@@ -647,12 +683,7 @@ async function advance(r){
       failed(r, problem(!b ? 'left' : 'timeout', {}, '成员已移出或等待超时，已提交的任务可能仍在运行。'))
       return commit()
     }
-    const prev=r.note, previousSession=j.sid
-    try {
-      if(b.host===SELF)received(r,await result(b.id,j.request,true))
-      else await contactPeer(r,b,j,j.retrySubmit)
-    }catch(e){failed(r, e)}
-    if(previousSession!==j.sid||r.note!==prev||r.active?.phase!=='waiting')await commit()
+    return work(r,b,!!j.retrySubmit)
   }
 }
 async function begin(r){
@@ -673,17 +704,19 @@ async function begin(r){
   r.note=q.tags.length?'已点名':'正在按职责匹配…'
   await commit()
   if(a.phase==='routing')route(r)
-  else await advance(r)
+  else return advance(r)
 }
 async function tick(){
   if(db.jobs.some(j=>j.until<=now())){
     db.jobs=db.jobs.filter(j=>j.until>now())
     await persist()
   }
-  for(const r of db.rooms){
-    if(r.active)await advance(r)
-    else if(r.pending.length)await begin(r)
+  const running = []
+  for (const r of db.rooms) {
+    const task = r.active ? await advance(r) : r.pending.length ? await begin(r) : null
+    if (task instanceof Outside) running.push(task.promise)
   }
+  if (running.length) return new Outside(Promise.all(running))
 }
 kettu.on('background.wake',()=>enqueue(tick))
 
@@ -757,7 +790,7 @@ async function remote(from,p){
     return sendPeer(from,{op:'helpReply',key:p.key,...reply})
   }
   if(p.op==='answer'){
-    const r=db.rooms.find(g=>g.active?.phase==='waiting' && g.active.job.key===p.key && member(g,g.active.job.tag)?.host===from)
+    const r=db.rooms.find(g=>['sending','waiting'].includes(g.active?.phase) && g.active.job.key===p.key && member(g,g.active.job.tag)?.host===from)
     if(!r)return
     const bot = member(r,r.active.job.tag)
     const avatar = peerAvatar(p.avatar)
@@ -765,6 +798,8 @@ async function remote(from,p){
     const cached = peers.find(peer => peer.id === from)?.bots.find(b => b.key === bot.key)
     if (cached && avatar !== undefined) cached.avatar = avatar
     const note=r.note
+    if (inFlight.has(r.active.job)) earlyAnswer.add(r.active.job)
+    r.active.phase = 'waiting'
     delete r.active.job.retrySubmit
     received(r,p)
     if(note!==r.note||r.active?.phase!=='waiting')await commit()
@@ -776,22 +811,25 @@ async function remote(from,p){
   }
   if(!['ask','poll'].includes(p.op))return
   db.jobs=db.jobs.filter(j=>j.until>now())
-  const answer=data=>sendPeer(from,{op:'answer',key:p.key,...data})
+  const answer=data=>new Outside(sendPeer(from,{op:'answer',key:p.key,...data}))
   let job=db.jobs.find(j=>j.from===from&&j.key===p.key)
   if(!job&&p.op==='ask'&&allowed(from,p.id)&&cap(p.body?.text,12000)&&db.jobs.length<80){
     job={from,key:p.key,id:p.id,until:now()+1200000}
     db.jobs.push(job)
     await persist()
     let bot
-    try {
-      bot = (await readLocal()).find(b => b.id === job.id)
-      job.request = await startWork(bot,{
-        text:cap(p.body.text,12000), contextSummary:cap(p.body.contextSummary,4000)
-      })
-    }catch{return answer({status:'error'})}
-    await persist()
-    return answer({status:'running',avatar:bot.avatar})
+    try { bot = (await readLocal()).find(b => b.id === job.id) }
+    catch { return answer({status:'error'}) }
+    return dispatch(job,startWork(bot,{
+      text:cap(p.body.text,12000),contextSummary:cap(p.body.contextSummary,4000)
+    }),async (request,error) => {
+      if (error || !db.jobs.includes(job) || !allowed(from,job.id)) return answer({status:'error'})
+      job.request = request
+      await persist()
+      return answer({status:'running',avatar:bot.avatar})
+    })
   }
+  if (inFlight.has(job) && allowed(from,job.id)) return answer({status:'running'})
   if(!job?.request||!allowed(from,job.id))return answer({status:'error'})
 
   let data
@@ -979,7 +1017,7 @@ async function ui({view,message:m,frame}){
     r.log[r.log.length-1].client=cap(m.client,80)
     r.pending.push({...input,seq:r.seq,client:cap(m.client,80)})
     await commit({accepted:m.client})
-    if(!r.active)await begin(r)
+    if(!r.active)return begin(r)
     return
   }else return
   await commit({done:m.type})
@@ -990,7 +1028,7 @@ kettu.on('ui.message', event => {
   }
   return enqueue(async () => {
     try {
-      await ui(event)
+      return await ui(event)
     } catch (e) {
       if (!db || !byId(db.selected)) throw e
       await publish({error:pageError(event.message, e)}, event.frame)
@@ -1236,7 +1274,11 @@ async function nativePost(r, values, locale) {
   r.log.at(-1).native = recipient
   r.pending.push({...input, seq:r.seq})
   await commit()
-  if (!r.active) await begin(r)
+  if (!r.active) {
+    const task = await begin(r)
+    // The post was saved and dispatched. Do not hold a native form open on a slow Bot.
+    if (task instanceof Outside) task.promise.catch(() => {})
+  }
   return sent
 }
 kettu.on('view.action', ({view, action, params, values, row, locale}) => nativeRequest(locale, async () => {
