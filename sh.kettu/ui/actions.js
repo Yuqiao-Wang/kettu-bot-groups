@@ -1,0 +1,66 @@
+import { reason, t } from './i18n.js'
+import { h, span } from './dom.js'
+
+// Only one settings operation can be acknowledged at a time. Sends have client IDs
+// and are tracked independently. A member edit may need two ordered operations.
+export function operations(ui) {
+  let job
+  const feedback = new Map()
+  const address = place => [ui.data?.room.id, place].join('/')
+
+  function finish(error) {
+    const current = job
+    clearTimeout(current.timer)
+    job = null
+    feedback.set(current.address, {error, success:current.success})
+    if (!error) current.complete?.()
+  }
+
+  function advance() {
+    const command = job.commands.shift()
+    job.command = command
+    job.timer = setTimeout(() => {
+      finish({code:'noAck'})
+      ui.draw()
+    }, 10000)
+    try {
+      kettu.postMessage({...command, room:job.room})
+    } catch {
+      finish({code:'unexpected'})
+    }
+  }
+
+  function run(place, commands, success = 'updated', complete) {
+    if (job) return
+    job = {place, address:address(place), commands, success, complete, room:ui.data.room.id}
+    feedback.delete(job.address)
+    advance()
+    ui.draw()
+  }
+
+  function receive(msg) {
+    if (!job || msg.accepted || msg.error?.client != null) return false
+    const {type, id} = job.command
+    const refresh = type === 'open' || type === 'scan'
+    const matches = type === 'pick' ? msg.room?.id === id :
+      refresh ? msg.room && !msg.done : msg.done === type
+    if (!msg.error && !matches) return false
+    const error = msg.error || (refresh && msg.warning)
+    clearTimeout(job.timer)
+    if (!error && job.commands.length) advance()
+    else finish(error)
+    return true
+  }
+
+  function notice(place) {
+    const entry = feedback.get(address(place))
+    if (!entry) return null
+    return h('p', {key:'notice-' + place, class:'notice ' + (entry.error ? 'bad' : ''), role:'status'},
+      entry.error ? reason(entry.error) : t(entry.success))
+  }
+  function attrs(place) {
+    const waiting = job?.address === address(place)
+    return {disabled:!!job, 'aria-busy':String(waiting)}
+  }
+  return {run, receive, notice, attrs, clear:place => feedback.delete(address(place))}
+}
