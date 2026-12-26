@@ -324,7 +324,7 @@ for (const locale of ['zh-CN','en-US']) {
       log:[
         {id:1, kind:'system', text:'旧版通知'},
         {id:2, kind:'owner', text:'old', at:new Date(2026,11,22).getTime()},
-        {id:3, kind:'bot', tag:'ben', who:'Ben', text:'yes', at:new Date(2026,11,24,23,50).getTime()},
+        {id:3, kind:'bot', tag:'ben', who:'Ben', source:'L'.repeat(60), text:'yes', at:new Date(2026,11,24,23,50).getTime()},
         {id:4, kind:'system', e:'unfinished', a:{tag:'ben', reason:'raw', detail:'x'.repeat(500)}}
       ]
     })

@@ -343,3 +343,41 @@ test('a transient failed read without a diagnostic also keeps the same request',
   assert.equal(w.room().log.at(-1).text,'recovered')
   assert.equal(w.state.handoffs.length,1)
 })
+
+for (const replacement of ['local','peer','unknown author']) {
+  test('native history never retargets a past reply to '+replacement,async () => {
+    const w = world()
+    const [ada] = (await w.invite(1)).room.people
+    await w.send('@ada hi')
+    await w.answer('original')
+    const params = {group:'home',id:String(w.room().seq)}
+    const original = await view(w,'message',params)
+    assert.equal(original.actions[0].id,'reply')
+    if (replacement === 'unknown author') {
+      delete w.room().log.at(-1).author
+      const legacy = await view(restart(w),'message',params)
+      assert.deepEqual(legacy.actions.map(a=>a.id),['history'])
+      return
+    }
+    await w.ui('remove',{key:ada.key})
+    let bot
+    if (replacement === 'local') {
+      w.state.bots = [{id:'z',handle:'ada',name:'Replacement'}]
+      bot = (await w.ui('open')).bots[0]
+    } else {
+      w.state.hosts = [{id:'peer',name:'Another computer',online:true}]
+      await w.ui('scan')
+      await w.receive('peer',{op:'cards',key:w.plugin.remoteSent.at(-1).payload.key,
+        bots:[{id:ada.id,handle:'ada',name:'Replacement'}]})
+      bot = w.last().bots.find(b=>b.host === 'peer')
+    }
+    await w.ui('invite',{key:bot.key})
+    const old = await view(w,'message',params)
+    assert.equal(old.title,'Ada')
+    assert.deepEqual(old.actions.map(a=>a.id),['history'])
+    assert.doesNotMatch(old.subtitle,/Another computer/)
+    assert.ok(!(await view(w,'history')).rows.find(row=>row.id==='m'+params.id).badges)
+    await assert.rejects(view(w,'compose',original.actions[0].open.params),/member/)
+    assert.equal(w.state.handoffs.length,1)
+  })
+}

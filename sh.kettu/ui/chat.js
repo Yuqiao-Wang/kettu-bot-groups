@@ -73,18 +73,19 @@ function mine(ui, m, tags, key) {
 
 function reply(ui, m, person, tags, key, state) {
   const name = m.who || person?.name || m.tag
-  const remote = person && person.host !== 'local'
+  const source = m.source ?? (person?.host !== 'local' && person?.label)
+  const remote = source && source !== 'local'
   return h('article', {key,class:'msg'},
     botAvatar(person || {name},32,state),
     box('grow',
       m.re && box('thread',icon('reply',13),span('',prose(highlights(t(m.re.kind, m.re),tags)))),
       box('who',h('b',{},name),span('','@' + m.tag),
-        remote && span('badge',icon('monitor',12),span('clip',person.label)),
+        remote && span('badge',icon('monitor',12),span('clip',source)),
         m.cut && span('badge',t('cut')),
         h('time',{},clock(m.at))),
       box('prose',prose(markdown(m.text,tags))),
       (person || m.sid) && box('tools',
-        person && button('reply','at',() => ui.mention(m.tag),'sm'),
+        person && button('reply','at',() => ui.mention(person.tag),'sm'),
         m.sid && button('viewWork','open',() => kettu.postMessage({
           type:'focus',room:ui.data.room.id,id:m.id
         }),'sm'),
@@ -99,10 +100,10 @@ export function transcript(ui, empty) {
   const {room} = ui.data
   const messages = room.log.concat(ui.outbox.forRoom(room.id))
   if (!messages.length || messages.every(m => m.e === 'joined')) return empty(room)
-  const people = new Map(room.people.map(b => [b.tag,b]))
-  const tags = new Set(people.keys())
+  const people = new Map(room.people.map(b => [b.key,b]))
+  const tags = new Set(room.people.map(b => b.tag))
   const latest = new Map()
-  for (const m of room.log) if (m.kind === 'bot') latest.set(m.tag,m)
+  for (const m of room.log) if (m.kind === 'bot') latest.set(m.author,m)
   const rows = []
   let previous
   for (const m of messages) {
@@ -112,12 +113,13 @@ export function transcript(ui, empty) {
       previous = date
     }
     const key = m.client ? 'c-' + m.client : 'm-' + m.id
-    if (m.kind === 'system') rows.push(system(ui,m,people.get(m.a?.tag),key))
+    const person = m.author ? people.get(m.author) : null
+    if (m.kind === 'system') rows.push(system(ui,m,person,key))
     else if (m.kind === 'owner') rows.push(mine(ui,m,tags,key))
     else {
-      const live = ui.states.get(m.tag)
-      const state = latest.get(m.tag) === m && live !== 'paused' ? live : 'idle'
-      rows.push(reply(ui,m,people.get(m.tag),tags,key,state))
+      const live = person && ui.states.get(person.tag)
+      const state = person && latest.get(m.author) === m && live !== 'paused' ? live : 'idle'
+      rows.push(reply(ui,m,person,tags,key,state))
     }
   }
   const scroll = e => {

@@ -320,7 +320,7 @@ test('system rows use the event icon and offer failed members another mention', 
     members_changed:'group',help_disabled:'group',unfinished:'alert',not_forwarded:'group',route_timeout:'group'
   }
   room.log = Object.keys(icons).map(e => ({
-    kind:'system',id:e,at:now,e,a:{tag:'ada',host:'local',mode:'model',tags:['ada'],reason:'failed'}
+    kind:'system',id:e,at:now,e,author:ada.key,a:{tag:'ada',host:'local',mode:'model',tags:['ada'],reason:'failed'}
   }))
   const tree = chat()
   for (const [event,glyph] of Object.entries(icons)) {
@@ -354,7 +354,7 @@ test('chat shows both help directions, remote labels and historical names', ctx 
   room.people.push(ben)
   const message = {kind:'bot',at:now,text:'answer'}
   room.log = [
-    {...message,id:1,tag:'bn',re:{kind:'ask',tag:'ada'}},
+    {...message,id:1,tag:'bn',author:ben.key,re:{kind:'ask',tag:'ada'}},
     {...message,id:2,tag:'ada',re:{kind:'back',tag:'bn'}},
     {...message,id:3,tag:'cy',who:'Former member'},
     {...message,id:4,tag:'old'}
@@ -457,4 +457,25 @@ test('a recovered Bot list clears the refresh notice as well as the banner',ctx 
   ui.data.warning = null
   ui.ops.receive({...ui.data,sync:true})
   assert.equal(ui.ops.notice('refresh'),null)
+})
+
+test('old replies never borrow a new member’s avatar, source or mention action',ctx => {
+  const {room,chat,ui} = page(ctx)
+  room.people = [{...ada,key:'replacement',host:'desk',label:'Wrong desk',
+    avatar:{kind:'preset',preset:'fox',palette:'fox'}}]
+  ui.states.set('ada','working')
+  room.log = [ada.key,undefined].map((author,id) => ({
+    id,author,kind:'bot',tag:'ada',who:'Old name',text:'Answer',at:now,source:'Original desk'
+  }))
+  room.log.push({id:3,kind:'system',e:'unfinished',author:ada.key,a:{tag:'ada',reason:'failed'},at:now})
+  const tree = chat()
+  for (const id of [0,1]) {
+    const row = key(tree,'m-'+id)
+    assert.equal(all(row,'aria-label','点名回复').length,0)
+    assert.equal(all(row,'data-fig','fox').length,0)
+    assert.match(text(row),/Old name/)
+    assert.match(text(row),/Original desk/)
+    assert.doesNotMatch(text(row),/Wrong desk/)
+  }
+  assert.equal(all(tree,'aria-label','重新点名').length,0)
 })

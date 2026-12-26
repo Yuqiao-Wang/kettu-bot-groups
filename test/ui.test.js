@@ -252,7 +252,7 @@ test('one Bot keeps its color across chat, filtered invitations, sharing and mem
   const bot = (id, tag) => ({id, key:JSON.stringify(['local', id]), host:'local', tag, handle:tag, name:tag})
   const ada = bot('b1','ada'), ben = bot('b2','ben'), dan = bot('b4','dan')
   dan.avatar = {kind:'preset',preset:'fox',palette:'amber'}
-  const room = {people:[ada,ben,dan], log:[{kind:'bot', id:1, tag:'dan', text:'ok', at:1}]}
+  const room = {people:[ada,ben,dan], log:[{kind:'bot', id:1, tag:'dan', author:dan.key, text:'ok', at:1}]}
   const ui = {
     states:new Map(), data:{room, bots:[ben,dan], shared:[], hosts:[{id:'other',name:'Remote'}]},
     dialog:{type:'inviteMembers', query:'dan'},

@@ -552,6 +552,8 @@ function failed(r, error) {
   const args = { tag, reason }
   if (reason === 'raw') args.detail = clip(error.message || String(error), 300)
   system(r, 'unfinished', args, '@' + tag + ' · ' + cap(error.message, 160))
+  const bot = member(r,tag)
+  if (bot) r.log.at(-1).author = bot.key
   a.failed ||= []
   a.failed.push(tag)
   if(!a.queue.length)end(r,'本轮有成员未完成，请查看群通知。')
@@ -577,6 +579,7 @@ function received(r,data){
   if (data.cut) message.cut = true
   message.replyTo = j.replyTo || a.seq
   message.mode = a.route?.mode || oldRoute(a).mode
+  message.author = b.key
   message.source = b.host === SELF ? SELF : b.label
   a.done ||= []
   a.done.push(b.tag)
@@ -1112,6 +1115,10 @@ function statusRow(r, round, locale) {
     badges:[statusBadge(round, locale)]
   }
 }
+// A reused handle is never proof of authorship. Old entries can lack a key.
+function messageAuthor(r,m) {
+  return m.author ? r.people.find(b => b.key === m.author) : null
+}
 function historyRow(r, m, locale) {
   const id = 'm' + m.id
   if (m.kind === 'system') {
@@ -1122,14 +1129,15 @@ function historyRow(r, m, locale) {
     return row
   }
   const mine = m.kind === 'owner'
-  const b = mine ? null : member(r, m.tag)
+  const b = mine ? null : messageAuthor(r,m)
   const row = {
     id, icon:mine ? 'user' : 'sparkles',
     actions:[{id:'full',label:t(locale,'full'),open:openView('message',r.id,{id:String(m.id)})}],
     title:mine ? t(locale, 'me') : cap(m.who || b?.name || m.tag, 200),
     subtitle:cap(preview(m.text), 300), end:shortTime(m.at, locale)
   }
-  if (b && b.host !== SELF && b.label) row.badges = [{text:cap(b.label, 40)}]
+  const source = m.source ?? (b?.host !== SELF && b?.label)
+  if (source && source !== SELF) row.badges = [{text:cap(source,40)}]
   return row
 }
 function historyView(r, locale) {
@@ -1207,7 +1215,7 @@ function messageView(r, id, locale) {
   const m = r.log.find(x => String(x.id) === id && x.kind !== 'system')
   const back = {id:'history',label:t(locale,'history'),open:openView('history',r.id)}
   if (!m) return {title:t(locale,'missing_message'),actions:[back]}
-  const b = member(r,m.tag)
+  const b = messageAuthor(r,m)
   const source = m.source || b?.host
   const computer = source === SELF ? t(locale,'local') : m.source || b?.label
   const actions = [back]
@@ -1363,7 +1371,7 @@ async function serveHelp(host,id,p){
   check(last.length<4&&g.pending.length<8,'群内求助较多，请稍后再试。 Too many requests. Try again later.')
   const ticket=await uid()
   say(g,b.name,'@'+to+' '+text,b.tag)
-  Object.assign(g.log.at(-1),{ticket,author:key})
+  Object.assign(g.log.at(-1),{ticket,author:key,source:b.host === SELF ? SELF : b.label})
   g.pending.push({seq:g.seq,ticket,from:b.tag,text,tags:[to]})
   await commit()
   return {ticket,status:'queued'}

@@ -125,8 +125,8 @@ test('stops, failures, host waits and switching groups never trigger done', () =
 })
 
 test('only the latest message from the active Bot shares the live avatar state', () => {
-  const people = ['ada','ben'].map(tag => ({...rabbit,tag,host:'local'}))
-  const log = ['ada','ada','ben'].map((tag,id) => ({kind:'bot',tag,id,text:'ok',at:1}))
+  const people = ['ada','ben'].map(tag => ({...rabbit,tag,key:tag,host:'local'}))
+  const log = ['ada','ada','ben'].map((tag,id) => ({kind:'bot',tag,author:tag,id,text:'ok',at:1}))
   const tree = transcript({data:{room:{people,log}}, states:new Map([['ada','working']]),
     outbox:{forRoom:() => []}})
   const messages = tree.children[0].children.filter(c => c.tag === 'article')
