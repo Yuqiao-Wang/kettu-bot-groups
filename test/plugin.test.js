@@ -593,3 +593,128 @@ test('Kettu loads the localized catalog, original views and bilingual tool descr
   assert.doesNotMatch(help.description, /\n/)
   assert.ok(help.description.length <= 4000)
 })
+
+test('a late retry stays idempotent when long replies evict the original from the log', async () => {
+  const w = world()
+  w.state.bots = Array.from({length:16}, (_, i) => ({id:String(i), handle:'bot' + i}))
+  await w.invite(16)
+  await w.send('@all report')
+  w.state.status = 'delivered'
+  w.state.reply = 'x'.repeat(3100)
+  for (let i = 0; i < 31; i++) await w.wake()
+  assert.equal(w.last().round, null)
+  assert.equal(w.state.handoffs.length, 16)
+  assert.ok(w.last().room.log.every(m => m.kind === 'bot'))
+  const restart = world({storage:Object.fromEntries(w.plugin.storage)})
+  const retry = await restart.send('@all report')
+  assert.equal(retry.accepted, 'first')
+  assert.equal(restart.state.handoffs.length, 0)
+  assert.equal(retry.room.seq, w.last().room.seq)
+})
+
+test('a failed request still resumes the asker but provides no answer to cite', async () => {
+  const w = world()
+  await w.invite()
+  await w.send('@ada hi')
+  w.state.status = 'delivered'
+  w.state.reply = '@ben input?'
+  await w.wake()
+  await w.wake()
+  w.state.status = 'expired'
+  await w.wake()
+  assert.deepEqual(w.last().room.log.at(-1).a, {tag:'ben',reason:'expired'})
+  await w.wake()
+  w.state.status = 'delivered'
+  w.state.reply = 'no input available'
+  await w.wake()
+  assert.deepEqual(w.state.handoffs.map(job => job.bot), ['a','b','a'])
+  assert.equal(w.last().room.log.at(-1).re, undefined)
+})
+
+test('group_help still returns ticket replies and the page labels who asked', async () => {
+  const w = world()
+  const [ada] = (await w.invite()).room.people
+  await w.ui('authorize', {key:ada.key, on:true})
+  const help = async input => JSON.parse(await w.plugin.tool('group_help',
+    {host:'local',group:'home',...input}, {session:'ada-chat'}))
+  const {ticket} = await help({op:'post',to:'ben',text:'what color?'})
+  await w.wake()
+  w.state.status = 'delivered'
+  w.state.reply = 'blue'
+  await w.wake()
+  assert.deepEqual(w.last().room.log.at(-1).re, {kind:'ask', tag:'ada'})
+  assert.deepEqual(await help({op:'read',ticket}), {status:'closed',replies:[['ben','blue']]})
+})
+
+test('terminal Bot statuses keep their cause and continue to the next member', async () => {
+  for (const status of ['failed','expired','cancelled','approval_timeout','delivered']) {
+    const w = world()
+    await w.invite()
+    await w.send('@ada @ben hi')
+    w.state.status = status
+    w.state.reply = ''
+    await w.wake()
+    const notice = w.last().room.log.at(-1)
+    assert.equal(notice.e, 'unfinished')
+    assert.deepEqual(notice.a, {tag:'ada',reason:status === 'delivered' ? 'empty' : status})
+    await w.wake()
+    assert.deepEqual(w.state.handoffs.map(h => h.bot), ['a','b'])
+    assert.equal(w.last().round.current.tag, 'ben')
+  }
+})
+
+test('interrupted handoff and waiting deadline never submit the same job again', async () => {
+  const w = world()
+  await w.invite()
+  await w.send('@ada hi')
+  const storage = Object.fromEntries(w.plugin.storage)
+  const room = storage['groups-v3-home']
+  room.active.phase = 'sending'
+  delete room.active.state
+  delete room.active.job.request
+  const interrupted = world({storage})
+  await interrupted.wake()
+  assert.equal(interrupted.last().room.log.at(-1).a.reason, 'unknown_submit')
+  assert.equal(interrupted.state.handoffs.length, 0)
+  w.plugin.clock.now += 600001
+  await w.wake()
+  assert.equal(w.last().room.log.at(-1).a.reason, 'timeout')
+  assert.equal(w.state.handoffs.length, 1)
+})
+
+test('paired-host and scan failures give distinct structured warnings', async () => {
+  const unavailable = world({remoteHosts() { throw Error('offline') }})
+  const open = await unavailable.ui('open')
+  assert.deepEqual(open.warning, {code:'hosts_unavailable',a:{}})
+  assert.equal(open.bots.length, 3)
+  const silent = world({remoteStreamSend() { throw Error('no peer') }})
+  silent.state.hosts = [{id:'peer',name:'Laptop',platform:'linux',online:true}]
+  assert.deepEqual((await silent.ui('scan')).warning, {code:'scan_failed',a:{}})
+})
+
+test('page validation identifies the rejected operation without leaking raw exceptions', async () => {
+  const w = world()
+  const [ada] = (await w.invite()).room.people
+  const cases = [
+    ['pick',{id:'lost'},'missing_group'],
+    ['rename',{title:' '},'name_required'],
+    ['share',{host:'unknown'},'missing_host'],
+    ['invite',{key:'missing'},'refresh_members'],
+    ['invite',{key:ada.key},'already_joined'],
+    ['remove',{key:'missing'},'missing_member'],
+    ['send',{client:'c',room:'lost',text:'hi'},'switched'],
+    ['send',{text:'hi'},'invalid_client'],
+    ['send',{client:'c',text:' '},'no_text'],
+    ['send',{client:'c',text:'@'},'invalid_mention']
+  ]
+  for (const [type, fields, code] of cases) {
+    const {error} = await w.ui(type, fields)
+    assert.equal(error.code, code)
+    assert.deepEqual(error.a, {})
+    if (type === 'send') assert.equal(error.client, fields.client ?? '')
+  }
+  await w.send('@ada hi')
+  assert.equal((await w.ui('stop', {token:'old'})).error.code, 'stale_round')
+  const broken = world({storage:{'groups-v3':{rooms:['missing']}}})
+  assert.deepEqual((await broken.send('hi')).error, {code:'storage_read',a:{},client:'first'})
+})

@@ -202,7 +202,15 @@ async function refreshHosts(){
 }
 function say(r,who,text,tag='',kind='bot') {
   r.log.push({id:++r.seq,at:now(),who,text:cap(text,3200),tag,kind})
-  while(r.log.length>160 || r.log.reduce((a,m)=>a+m.text.length,0)>48000)r.log.shift()
+  while (r.log.length > 160 || r.log.reduce((n, m) => n + m.text.length, 0) > 48000) {
+    const removed = r.log.shift()
+    // A single @all round can exhaust the text budget before the sender retries.
+    if (removed.client) {
+      r.recentClients ||= []
+      r.recentClients.push(removed.client)
+      if (r.recentClients.length > 160) r.recentClients.shift()
+    }
+  }
 }
 function eventText(locale, e, a) {
   if (e === 'picked') {
@@ -434,7 +442,11 @@ function received(r,data){
   const asker = j.from || a.ownerTag
   if (j.back) {
     if (j.answerBy) r.log.at(-1).re = {kind:'back', tag:j.answerBy}
-  } else if (asker) r.log.at(-1).re = {kind:'ask', tag:asker}
+  } else if (asker) {
+    r.log.at(-1).re = {kind:'ask', tag:asker}
+    const resume = a.queue[0]
+    if (resume?.back && resume.tag === asker) resume.answerBy = b.tag
+  }
   if(a.ticket)r.log.at(-1).thread=a.ticket
   const ask=text.split('\n').pop().trim().match(/^[@＠]([a-z0-9][a-z0-9_-]*)[\s,，:：]+(.{2,700})$/i)
   if(ask&&!j.back){
@@ -442,7 +454,7 @@ function received(r,data){
     if(member(r,tag)&&!chain.includes(tag)&&j.depth<2&&a.sent+a.queue.length+2<=a.limit){
       a.queue=a.queue.filter(k=>k.tag!==tag||k.back||k.from)
       a.queue.unshift({tag,from:b.tag,ask:ask[2],depth:j.depth+1,chain},
-                      {tag:b.tag,back:true,answerBy:tag,depth:j.depth})
+                      {tag:b.tag,back:true,depth:j.depth})
     } else system(r,'not_forwarded',{tag},'本次提及未转交，成员不在群内、已在求助链中或已到轮次上限。')
   }
   a.phase='next';a.job=null
@@ -618,7 +630,8 @@ async function ui({view,message:m,frame}){
     const client = cap(m.client, 80)
     requireInput(client, 'invalid_client')
     const target = byId(m.room)
-    if (target && (target.log.some(x => x.client === client) || target.pending.some(q => q.client === client))) {
+    if (target && (target.recentClients?.includes(client) ||
+        target.log.some(x => x.client === client) || target.pending.some(q => q.client === client))) {
       return publish({accepted:m.client}, frame)
     }
   }
