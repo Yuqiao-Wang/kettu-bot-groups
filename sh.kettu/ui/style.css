@@ -832,3 +832,22 @@ mark.at { font-size: inherit; }
   .composer .bar { gap: .2rem; }
   .composer .count { position: absolute; top: -.2rem; right: 1rem; background: var(--bg-raised); }
 }
+
+.member > .notice { grid-column: 1 / -1; }
+.member-tools { gap: .15rem; }
+.member .badge { flex-shrink: 0; max-width: 55%; }
+.member .rowline.wrap { gap: .25rem; }
+.member .edit > .rowline.wrap .btn {
+  padding-inline: .35rem;
+  height: auto;
+  min-height: 1.85rem;
+  white-space: normal;
+}
+#memo { display: block; margin: .8rem 0; }
+#rename, .switch { flex-shrink: 0; }
+.tabs button:focus-visible { outline: 2px solid var(--focus); }
+.info .pane { scrollbar-gutter: stable; }
+.info .pane:has(.member) { scrollbar-gutter: auto; }
+@media (max-width: 720px) {
+  .info { width: 100%; }
+}
