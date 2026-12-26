@@ -30,9 +30,9 @@ export function world(options = {}) {
     ...options
   })
   const last = () => plugin.posted.at(-1).message
-  async function ui(type, fields = {}) {
+  async function ui(type, fields = {}, frame = 'one') {
     await plugin.emit('ui.message', {
-      view: 'room', frame: 'one', params: {}, locale: 'en',
+      view: 'room', frame, params: {}, locale: 'en',
       message: { type, room: plugin.posted.at(-1)?.message.room?.id ?? 'home', ...fields }
     })
     return last()
@@ -77,7 +77,7 @@ export function pair() {
         if (hostId === to) pending.push(machines[to].receive(from, structuredClone(payload), channel))
       }
     })
-    w.state.hosts = [{id:to, name:'Desk ' + to, platform:'linux', online:true}]
+    w.state.hosts = [{id:to, name:'Desk ' + to, platform:'linux', get online() { return net.up }}]
     machines[from] = w
     return w
   }

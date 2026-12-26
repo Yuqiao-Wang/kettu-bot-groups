@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { pair } from '../testing/world.js'
+import { pair, world } from '../testing/world.js'
 
 const key = i => i.toString(16).padStart(24,'0')
 const ask = i => ({op:'ask', key:key(i), id:'r', body:{text:'hello'}})
@@ -9,6 +9,8 @@ const jobs = w => w.plugin.storage.get('groups-v3').jobs
 
 test('discovery exposes only Bots explicitly shared with the requesting computer', async () => {
   const {A,B,share,settle} = pair()
+  const other = {id:'unlisted-id',handle:'ivy',name:'Ivy',description:'internal notes',mainSessionId:'hidden-chat'}
+  B.state.bots.push(other)
   for (const n of [0,1]) {
     if (n) await share()
     await A.ui('scan')
@@ -16,9 +18,54 @@ test('discovery exposes only Bots explicitly shared with the requesting computer
     assert.equal(A.last().hosts[0].found, n)
     assert.deepEqual(A.last().bots.filter(b => b.host === 'B').map(b => b.handle), n ? ['rex'] : [])
   }
+  assert.deepEqual(sent(B).bots.map(b => b.id), ['r'])
+  const wire = JSON.stringify(B.plugin.remoteSent)
+  for (const value of Object.values(other)) assert.ok(!wire.includes(value), value)
   await B.receive('C',{op:'list',key:key(1)})
   assert.equal(B.plugin.remoteSent.at(-1).hostId, 'C')
   assert.deepEqual(sent(B), {op:'cards',key:key(1),bots:[]})
+})
+
+test('sharing the same Bot does not grant access to another computer’s job', async () => {
+  const w = world()
+  w.state.hosts = ['P','Q'].map(id => ({id,name:id,online:true,platform:'linux'}))
+  await w.ui('open')
+  for (const {id:host} of w.state.hosts) {
+    assert.equal((await w.ui('share',{host,id:'a',on:true})).done, 'share')
+  }
+  await w.receive('P',{...ask(1),id:'a'})
+  assert.equal(sent(w).status, 'running')
+  w.state.status = 'delivered'
+  w.state.reply = 'answer for P'
+  const poll = {op:'poll',key:key(1)}
+  await w.receive('Q',poll)
+  assert.equal(w.plugin.remoteSent.at(-1).hostId, 'Q')
+  assert.deepEqual(sent(w), {op:'answer',key:key(1),status:'error'})
+  await w.receive('P',poll)
+  assert.equal(w.plugin.remoteSent.at(-1).hostId, 'P')
+  assert.equal(sent(w).status, 'delivered')
+  assert.equal(sent(w).text, 'answer for P')
+})
+
+test('offline peers leave the invitation list and scans skip them until reconnection', async () => {
+  const {A,B,net,join,settle} = pair()
+  await join()
+  A.state.hosts.push({id:'desk',name:'',online:true,platform:'linux'})
+  net.up = false
+  const offline = await A.ui('open')
+  assert.equal(offline.hosts.find(h => h.id === 'desk').name, 'desk')
+  assert.equal(offline.hosts.find(h => h.id === 'B').online, false)
+  assert.equal((await B.ui('open')).hosts[0].online, false)
+  assert.equal(offline.room.people[0].state, 'offline')
+  assert.ok(offline.bots.every(b => b.host !== 'B'))
+  const before = A.plugin.remoteSent.length
+  await A.ui('scan')
+  assert.deepEqual(A.plugin.remoteSent.slice(before).map(m => m.hostId), ['desk'])
+  net.up = true
+  await A.ui('scan')
+  await settle()
+  assert.equal(A.last().room.people[0].state, 'ok')
+  assert.deepEqual(A.last().bots.filter(b => b.host === 'B').map(b => b.handle), ['rex'])
 })
 
 test('a read-only remote turn survives a restart without touching the host group', async () => {

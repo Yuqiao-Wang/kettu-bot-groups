@@ -182,7 +182,9 @@ test('roster failures are unknown, distinct from a confirmed missing Bot', async
   assert.deepEqual(failed.warning, {code:'bots_unavailable', a:{}})
   assert.equal(failed.room.people[0].state, 'unknown')
   w.state.bots = []
-  assert.equal((await w.ui('open')).room.people[0].state, 'gone')
+  const recovered = await w.ui('open')
+  assert.ok(!recovered.warning)
+  assert.equal(recovered.room.people[0].state, 'gone')
 })
 
 test('remote state requires a matching list, and wire format stays v3', async () => {
@@ -659,11 +661,13 @@ test('paired-host and scan failures give distinct structured warnings', async ()
 
 test('page validation identifies the rejected operation without leaking raw exceptions', async () => {
   const w = world()
+  w.state.hosts = [{id:'peer',name:'Desk',platform:'linux',online:true}]
   const [ada] = (await w.invite()).room.people
   const cases = [
     ['pick',{id:'lost'},'missing_group'],
     ['rename',{title:' '},'name_required'],
     ['share',{host:'unknown'},'missing_host'],
+    ['share',{host:'peer',id:'missing',on:true},'refresh_local'],
     ['invite',{key:'missing'},'refresh_members'],
     ['invite',{key:ada.key},'already_joined'],
     ['remove',{key:'missing'},'missing_member'],
@@ -673,7 +677,10 @@ test('page validation identifies the rejected operation without leaking raw exce
     ['send',{client:'c',text:'@'},'invalid_mention']
   ]
   for (const [type, fields, code] of cases) {
-    const {error} = await w.ui(type, fields)
+    const start = w.plugin.posted.length
+    const {error,shared} = await w.ui(type, fields, 'second')
+    assert.deepEqual(w.plugin.posted.slice(start).map(p => p.frame), ['second'])
+    if (type === 'share') assert.deepEqual(shared, [])
     assert.equal(error.code, code)
     assert.deepEqual(error.a, {})
     if (type === 'send') assert.equal(error.client, fields.client ?? '')
