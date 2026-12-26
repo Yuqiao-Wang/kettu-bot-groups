@@ -207,3 +207,44 @@ test('invalid ticket, group or recipient is rejected before cross-host delivery'
     assert.equal(B.plugin.remoteSent.length,count)
   }
 })
+
+for (const cause of ['eviction','clear','legacy clear']) {
+  test('ten-minute dedup and limits survive '+cause+' and restart without retaining text',async () => {
+    let w = await authorized()
+    const question = {...post,text:'unique public question'}
+    const {ticket} = await w.help(question)
+    for (let i=1;i<4;i++) await w.help({...post,text:'another '+i})
+    for (let i=0;i<4;i++) {
+      await w.wake()
+      await w.answer('ok')
+    }
+    if (cause === 'eviction') {
+      for (let i=0;i<8;i++) {
+        await w.send('@all long '+i,'msg-'+i)
+        await w.answer('x'.repeat(3100))
+        await w.wake()
+        await w.answer('y'.repeat(3100))
+      }
+    } else {
+      if (cause === 'legacy clear') {
+        delete w.room().helpWindow
+        w = restart(w)
+      }
+      await w.ui('clear',{confirmed:true})
+      assert.deepEqual(w.room().log,[])
+    }
+    assert.ok(!JSON.stringify(w.room()).includes(question.text))
+    await assert.rejects(w.help(read(ticket)),/找不到/)
+    w = restart(w)
+    w.plugin.clock.now += 599999
+    assert.deepEqual(await w.help(question),{ticket,status:'already_posted'})
+    await assert.rejects(w.help({...post,text:'fifth'}),/稍后再试/)
+    assert.equal(w.room('home').pending.length,0)
+    w.plugin.clock.now++
+    await w.wake()
+    assert.ok(!JSON.stringify(w.room('home')).includes(ticket))
+    const again = await w.help(question)
+    assert.equal(again.status,'queued')
+    assert.notEqual(again.ticket,ticket)
+  })
+}

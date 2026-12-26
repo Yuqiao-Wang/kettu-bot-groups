@@ -171,6 +171,7 @@ function enqueue(fn) {
             if (!room || !Array.isArray(room.people) || !Array.isArray(room.log) ||
                 !Array.isArray(room.pending)) throw problem('storage_read')
             reserveBroadcast(room)
+            await restoreHelpWindow(room)
             rooms.push(room)
           }
           db = {...index, rooms}
@@ -725,10 +726,15 @@ async function begin(r){
   else return advance(r)
 }
 async function tick(){
+  let expired = false
+  for (const room of db.rooms) {
+    if (pruneHelpWindow(room)) expired = true
+  }
   if(db.jobs.some(j=>j.until<=now())){
     db.jobs=db.jobs.filter(j=>j.until>now())
-    await persist()
+    expired = true
   }
+  if (expired) await persist()
   const running = []
   for (const r of db.rooms) {
     const task = r.active ? await advance(r) : r.pending.length ? await begin(r) : null
@@ -1021,6 +1027,7 @@ async function ui({view,message:m,frame}){
       const ids = r.log.filter(m => m.client).map(m => m.client)
       r.recentClients = [...(r.recentClients || []), ...ids].slice(-160)
       r.log = []
+      pruneHelpWindow(r)
       r.seen = r.seq
     }
   }else if(m.type==='create'){
@@ -1405,6 +1412,24 @@ function helpFields(input) {
     '请选择群内另一位成员并填写公开问题。 Choose another member and enter a public question.')
   return {op,group,to,text}
 }
+// Keep the short rate-limit window separate from history. Tickets can still
+// suppress retries after the question is no longer readable.
+const helpRecent = entry => now() - entry.at < 600000
+const helpDigest = async data => (await kettu.call('crypto.sha256',{data})).hex
+function pruneHelpWindow(room) {
+  if (!room.helpWindow?.some(entry => !helpRecent(entry))) return false
+  room.helpWindow = room.helpWindow.filter(helpRecent)
+  return true
+}
+async function restoreHelpWindow(room) {
+  if (room.helpWindow) return
+  // Earlier versions tracked recent posts only through the original messages.
+  for (const m of room.log) {
+    if (!m.ticket || !m.author || !helpRecent(m)) continue
+    room.helpWindow ||= []
+    room.helpWindow.push({author:m.author,ticket:m.ticket,at:m.at,digest:await helpDigest(m.text)})
+  }
+}
 async function serveHelp(host,id,input){
   const p = helpFields(input)
   const key=idOf(host,id)
@@ -1421,12 +1446,17 @@ async function serveHelp(host,id,input){
   }
   const {to,text} = p
   check(member(g,to)&&to!==b.tag,'请选择群内另一位成员并填写公开问题。 Choose another member and enter a public question.')
-  const last=g.log.filter(m=>m.author===key&&m.ticket&&now()-m.at<600000)
-  const prev=last.find(m=>m.text==='@'+to+' '+text)
+  const question = '@'+to+' '+text
+  const digest = await helpDigest(question)
+  const last = (g.helpWindow || []).filter(m => m.author === key && helpRecent(m))
+  const prev = last.find(m => m.digest === digest)
   if(prev)return {ticket:prev.ticket,status:'already_posted'}
   check(last.length<4&&g.pending.length<8,'群内求助较多，请稍后再试。 Too many requests. Try again later.')
   const ticket=await uid()
-  say(g,b.name,'@'+to+' '+text,b.tag)
+  say(g,b.name,question,b.tag)
+  pruneHelpWindow(g)
+  g.helpWindow ||= []
+  g.helpWindow.push({author:key,ticket,at:g.log.at(-1).at,digest})
   Object.assign(g.log.at(-1),{ticket,author:key,source:b.host === SELF ? SELF : b.label})
   g.pending.push({seq:g.seq,ticket,from:b.tag,text,tags:[to]})
   await commit()
