@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bot 群聊</title><link rel="stylesheet" href="./style.css"></head>
+<body>
+<main>
+<aside id="sidebar">
+  <header><b>群聊</b><button class="square" id="new" title="新建群聊" aria-label="新建群聊">＋</button></header>
+  <div id="groups"></div>
+  <button id="sharing">跨机共享设置</button>
+</aside>
+<section id="chat">
+  <header><button class="square" id="switch" aria-label="切换群聊">☰</button>
+    <div class="heading"><b id="title">Bot 群聊</b><small id="count">正在连接 Kettu…</small></div>
+    <button id="pin">群记忆</button><button id="manage">成员</button><button class="square" id="add" aria-label="邀请成员">＋</button>
+  </header>
+  <div id="log" role="log" aria-label="聊天记录"></div>
+  <footer>
+    <div id="feedback" role="status"></div>
+    <div id="composer">
+      <div id="suggest" hidden></div>
+      <textarea id="input" maxlength="1800" rows="3" placeholder="发消息，或输入 @ 点名成员" aria-label="群消息"></textarea>
+      <div class="bar"><button id="at" title="点名成员">@</button><small id="hint">按职责匹配 · Enter 发送</small>
+      <button id="stop" hidden>停止</button><button id="send" class="primary" disabled>发送</button></div>
+    </div>
+  </footer>
+</section>
+<div id="shade" hidden></div>
+<section id="drawer" aria-label="群设置" hidden>
+<header><b id="panelTitle"></b><button id="close" class="square" aria-label="关闭">×</button></header>
+<div id="notice" role="status"></div><div id="panel"></div>
+</section>
+</main>
+<script src="./app.js"></script></body></html>
