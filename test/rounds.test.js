@@ -28,6 +28,66 @@ for (const mention of ['@所有人','@all']) {
   })
 }
 
+test('handoff context retrieves the three strongest older matches before the last nine messages', async () => {
+  const w = world()
+  await w.invite()
+  const older = ['lunch plans','sql','sql index','sql index latency','query latency','unrelated']
+  const recent = Array.from({length:8}, (_,i) => 'recent ' + i + 'x'.repeat(300))
+  const room = w.room()
+  room.log = [...older,...recent].map((text,i) => ({
+    id:i+1, kind:'bot', who:'Ben', tag:'ben', at:w.plugin.clock.now, text
+  }))
+  room.seq = room.log.length
+  const next = restart(w)
+  const question = '@ada sql index query latency ' + 'z'.repeat(900)
+  await next.send(question)
+  const rows = JSON.parse(next.state.handoffs[0].contextSummary)
+  assert.deepEqual(rows.map(row => row[2]), [
+    'sql index latency','query latency','sql index',
+    ...recent.map(text => text.slice(0,260)),question.slice(0,790)
+  ])
+  const sparse = restart(w)
+  await sparse.send('@ada lunch')
+  const matches = JSON.parse(sparse.state.handoffs[0].contextSummary)
+  assert.deepEqual(matches.slice(0,-9).map(row => row[2]), ['lunch plans'])
+})
+
+test('escaped quotes fit both the handoff and context limits', async () => {
+  const w = world()
+  await fullGroup(w,'"')
+  const question = '@' + w.state.bots[0].handle + ' ' + '"'.repeat(1766)
+  for (let i = 0; i < 5; i++) {
+    await w.send(question,'quote-' + i)
+    await w.answer('"'.repeat(3000))
+  }
+  assert.equal(w.state.handoffs.length, 5)
+  for (const {text,contextSummary} of w.state.handoffs) {
+    assert.ok(text.length > 0 && text.length <= 12000)
+    assert.ok(contextSummary.length <= 4000)
+    assert.equal(JSON.parse(contextSummary).at(-1)[2], question.slice(0,790))
+  }
+})
+
+test('each member gets a fresh deadline and cut replies keep a visible marker', async () => {
+  const w = world()
+  await w.invite()
+  await w.send('@ada @ben status')
+  w.plugin.clock.now += 9 * 60000
+  w.state.read = ({requestId:id,botId}) => ({
+    data:{request:{id,botId,status:'delivered'},reply:'partial answer',reply_cut:true}
+  })
+  await w.wake()
+  assert.match(w.room().log.at(-1).text, /^partial answer…/)
+  w.state.read = null
+  await w.wake()
+  const since = w.plugin.clock.now
+  w.plugin.clock.now += 5 * 60000
+  await w.wake()
+  assert.deepEqual(w.last().round.current, {tag:'ben',state:'working',since})
+  await w.answer('second answer')
+  assert.equal(w.last().room.log.at(-1).text, 'second answer')
+})
+
 const dan = {id:'d', handle:'dan', name:'Dan', description:'docs'}
 
 test('model picks are cleaned and capped or replaced by one role match', async () => {
@@ -143,8 +203,21 @@ test('history evicts the oldest rows at both size limits', async () => {
     room.log = Array.from({length:count}, (_,i) => ({
       id:i+1, kind:'bot', who:'Ada', tag:'ada', at:w.plugin.clock.now, text:'x'.repeat(length)
     }))
+    if (count === 160) {
+      room.recentClients = Array.from({length:160}, (_,i) => 'old-' + i)
+      Object.assign(room.log[0], {kind:'owner',who:'我',tag:'',client:'evicted'})
+    }
     const next = restart(w)
+    if (count === 160) {
+      const {rows} = await next.plugin.hook('view.data',{view:'history',locale:'en',params:{group:'home'}})
+      assert.deepEqual(rows.map(row => row.id), Array.from({length:60}, (_,i) => 'm' + (160-i)))
+    }
     const page = await next.send('@ada hello')
+    if (count === 160) {
+      assert.deepEqual(next.room().recentClients, [...room.recentClients.slice(1),'evicted'])
+      assert.equal((await next.send('retry','evicted')).room.seq, page.room.seq)
+      assert.equal((await next.send('@ada new','old-0')).room.seq, page.room.seq + 1)
+    }
     assert.deepEqual(page.room.log.map(m => m.id), Array.from({length:count}, (_,i) => i+2))
     assert.ok(page.room.log.reduce((n,m) => n + m.text.length,0) <= 48000)
     if (length === 3000) {
@@ -174,6 +247,8 @@ test('two nested requests unwind in order and reject a third level', async () =>
     'checking\n＠ben，which color?', '@cy：check tests?', '@dan docs?', '@dan retry?', '@cy again?'
   ])
   assert.deepEqual(order(w), ['a','b','c','b','a'])
+  assert.deepEqual(w.state.handoffs.map(h => h.text.includes('最后单独写一行')),
+    [true,true,false,false,false])
   assert.match(w.state.handoffs[1].text, /@ada .*which color\?/)
   assert.match(w.state.handoffs[2].text, /@ben .*check tests\?/)
   const log = w.last().room.log

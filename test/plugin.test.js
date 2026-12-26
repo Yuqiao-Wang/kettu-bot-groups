@@ -20,7 +20,10 @@ test('mentions retain order, timers and queue progress, including failed turns',
   assert.equal(initial.room.people[0].state, 'ok')
   assert.equal(initial.room.people[0].host, 'local')
   assert.equal((await ui('memory', { text: 'project' })).room.memoryAt, plugin.clock.now)
-  const { round } = await send('@ben @ada @cy hi')
+  const text = '@ben @ada @cy hi'.padEnd(1800,'x')
+  const { round,room } = await send(text + 'overflow')
+  assert.equal(room.log.at(-1).text, text)
+  assert.ok(plugin.posted.some(p => p.message.accepted === 'first'))
   assert.ok(round.token)
   assert.deepEqual(round.route, { mode: 'mention', tags: ['ben','ada','cy'] })
   assert.deepEqual(round.current, { tag: 'ben', state: 'working', since: plugin.clock.now })
@@ -104,7 +107,17 @@ for (const mode of ['model','keyword','no_match']) {
 test('the 80-second selection deadline records a timeout and the role match', async () => {
   const w = world({ modelsAsk: () => new Promise(() => {}) })
   await w.invite()
-  await w.send('database')
+  const [ada] = w.last().room.people
+  await w.ui('role',{key:ada.key,role:'database specialist'})
+  await w.ui('memory',{text:'Use the staging cluster'})
+  const question = 'database ' + 'x'.repeat(800) + ' which table?'
+  await w.send(question)
+  const {prompt} = w.plugin.questions[0]
+  for (const value of ['@ada','database specialist','@ben','frontend','Use the staging cluster',question]) {
+    assert.ok(prompt.includes(value), value)
+  }
+  assert.equal((await view(w,'history','zh')).rows[0].title, '正在选成员')
+  assert.equal((await view(w,'groups','zh')).rows[0].subtitle, '正在选成员…')
   w.plugin.clock.now += 81000
   await w.wake()
   assert.deepEqual(w.last().room.log.slice(-2).map(m => m.e), ['route_timeout','picked'])

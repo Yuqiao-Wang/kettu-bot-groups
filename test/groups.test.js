@@ -182,6 +182,7 @@ test('a failed save lets the same client retry exactly once', async ctx => {
   const write = ctx.mock.method(w.plugin.storage,'set', () => { throw Error('full') })
   assert.deepEqual((await w.send('@ada hi')).error, {code:'storage_write',a:{},client:'first'})
   assert.equal(w.state.handoffs.length, 0)
+  assert.ok(!w.plugin.posted.some(p => p.message.accepted))
   write.mock.restore()
   const page = await w.send('@ada hi')
   assert.equal(page.round.current.tag, 'ada')
