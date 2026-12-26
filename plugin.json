@@ -1,11 +1,13 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "bot-roundtable",
-  "version": "0.3.2",
+  "version": "0.4.0",
+  "license": "AGPL-3.0-only",
   "description": "Group conversations with Kettu Bots on this computer and paired computers. Role-based routing, mentions and shared group memory.",
   "extensions": {
     "sh.kettu": {
       "format": 1,
+      "kettu": ">=0.1.108",
       "api": 1,
       "title": {
         "en": "Bot Groups",
