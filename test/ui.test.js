@@ -69,6 +69,26 @@ test('Markdown produces safe data for headings, quotes, inline formatting, links
   assert.deepEqual(markdown('~~~\na\n~~~\nb').map(b => b.type), ['pre','p'])
 })
 
+test('deep emphasis preserves the words and renders at most five levels', () => {
+  function visible(part, depth = 0) {
+    if (typeof part === 'string') return part
+    if (part.type === 'em' || part.type === 'strong') depth++
+    assert.ok(depth <= 5)
+    return part.children.map(child => visible(child,depth)).join('')
+  }
+  for (const marks of [['*','_'],['**','__','*','_']]) {
+    let source = 'center'
+    let words = source
+    for (let i = 1; i <= 8; i++) {
+      const mark = marks[i % marks.length]
+      source = mark + 'left' + i + ' ' + source + ' right' + i + mark
+      words = 'left' + i + ' ' + words + ' right' + i
+    }
+    const [paragraph] = markdown(source)
+    assert.equal(visible(paragraph).replace(/[*_]/g,''), words)
+  }
+})
+
 test('local calendar and elapsed time handle midnight and clock skew', () => {
   const now = new Date(2026,0,1,0,3).getTime()
   assert.equal(clock(now),'00:03')

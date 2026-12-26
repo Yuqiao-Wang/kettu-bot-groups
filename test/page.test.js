@@ -96,6 +96,17 @@ for (const [type, label, fields, code] of [
   })
 }
 
+test('a late submission acknowledgement leaves the replacement dialog open', ctx => {
+  const {ui,dialog,ack} = page(ctx,'create')
+  input(id(dialog(),'newName'),'Beta')
+  click(button(dialog(),'新建'))
+  click(button(dialog(),'取消'))
+  ui.dialog = {type:'inviteMembers',room:'home',query:'ada'}
+  ack('create')
+  assert.equal(ui.dialog?.type, 'inviteMembers')
+  assert.equal(id(dialog(),'search').attrs.value, 'ada')
+})
+
 test('invitations search all four fields and report each computer status', ctx => {
   const {ui,dialog,sent,ack} = page(ctx,'inviteMembers')
   ui.data.bots.push(ben)
@@ -109,7 +120,7 @@ test('invitations search all four fields and report each computer status', ctx =
   const member = key(dialog(),'a')
   assert.match(text(member), /已在群内/)
   assert.equal(all(member,'type','button').length, 0)
-  for (const value of [' benJAMIN ','BN','front','laptop','none']) {
+  for (const value of [' benJAMIN ','BN','front','  frontend  ','laptop','none']) {
     input(id(dialog(),'search'),value)
     const tree = dialog()
     assert.deepEqual(all(tree,'class','pick').map(n => n.attrs.key), value === 'none' ? [] : ['b'])
@@ -141,6 +152,7 @@ test('sharing distinguishes identical names and toggles the selected computer', 
   assert.match(text(dialog()), /还没有配对的电脑/)
   const host = 'desk-123456'
   ui.data.hosts = [{id:'desk-654321',name:'Mac',online:true},{id:host,name:'Mac',online:true}]
+  assert.ok(text(dialog()).includes(t('risk')))
   const hosts = one(dialog(),'class','hosts')
   assert.deepEqual(hosts.children.map(text), ['Mac · 654321','Mac · 123456'])
   click(key(hosts,host))
@@ -160,6 +172,7 @@ test('sharing distinguishes identical names and toggles the selected computer', 
 
 test('unpaired computers and missing Bots still offer revocation', ctx => {
   const {ui,dialog,sent,ack} = page(ctx,'sharing')
+  ui.data.bots.push({...ada,id:'3',key:'c',name:'Cy',handle:'cy'})
   ui.data.hosts = [{id:'paired',name:'Mac'}]
   ui.data.shared = [{host:'paired',id:'gone'},{host:'old',id:'1'}]
   assert.match(text(key(dialog(),'gone')), /gone不可用/)
@@ -167,6 +180,8 @@ test('unpaired computers and missing Bots still offer revocation', ctx => {
   ack('share')
   click(key(one(dialog(),'class','hosts'),'old'))
   assert.match(text(dialog()), /已取消配对的电脑/)
+  assert.deepEqual(all(dialog(),'class','pick').map(n => n.attrs.key), ['1'])
+  assert.doesNotMatch(text(dialog()), /Cy/)
   const toggle = one(dialog(),'role','switch')
   assert.equal(toggle.attrs['aria-checked'], 'true')
   click(toggle)
@@ -210,6 +225,48 @@ test('member edits save role before authorization and collapse unchanged drafts'
   assert.deepEqual(ui.openDialog.mock.calls.map(c => c.arguments), [['remove',remove,ada],['inviteMembers',invite]])
 })
 
+test('a rejected role blocks authorization and keeps feedback in the original group', ctx => {
+  const {ui,room,panel,sent} = page(ctx)
+  click(button(panel(),'更多 @ada'))
+  input(one(panel(),'maxlength',140),'lead')
+  click(one(panel(),'role','switch'))
+  click(button(key(panel(),'a'),'保存'))
+  ui.ops.receive({error:{code:'storage_write'}})
+  assert.deepEqual(sent, [{type:'role',key:'a',role:'lead',room:'home'}])
+  assert.ok(text(panel()).includes(t('storage_write')))
+  ui.data.room = {...room,id:'other'}
+  assert.ok(!text(panel()).includes(t('storage_write')))
+  assert.equal(button(panel(),'更多 @ada').attrs['aria-expanded'], 'false')
+  ui.data.room = room
+  assert.equal(one(panel(),'maxlength',140).attrs.value, 'lead')
+  assert.equal(one(panel(),'role','switch').attrs['aria-checked'], 'true')
+})
+
+test('edits made during a save survive acknowledgement and group changes', ctx => {
+  const {ui,room,panel,ack} = page(ctx)
+  click(button(panel(),'更多 @ada'))
+  const role = () => one(panel(),'maxlength',140)
+  input(role(),'lead')
+  click(button(key(panel(),'a'),'保存'))
+  input(role(),'reviewer')
+  room.people = [{...ada,role:'lead'}]
+  ack('role')
+  assert.equal(role().attrs.value, 'reviewer')
+  click(all(panel(),'role','tab')[1])
+  const memo = () => id(panel(),'memo')
+  input(memo(),'first')
+  click(id(panel(),'saveMemory'))
+  input(memo(),'second')
+  room.memory = 'first'
+  ack('memory')
+  assert.equal(memo().attrs.value, 'second')
+  ui.data.room = {...room,id:'other',memory:'another group'}
+  assert.equal(memo().attrs.value, 'another group')
+  input(memo(),'other draft')
+  ui.data.room = room
+  assert.equal(memo().attrs.value, 'second')
+})
+
 test('group settings validate names and show memory length and save time', ctx => {
   const {ui,room,panel,sent,ack} = page(ctx)
   assert.equal(id(panel(),'rename').attrs.disabled, true)
@@ -239,6 +296,8 @@ test('group settings validate names and show memory length and save time', ctx =
   ack('memory')
   assert.match(text(panel()), /保存于 今天 09:05/)
   assert.equal(id(panel(),'saveMemory').attrs.disabled, true)
+  room.memory = 'edited elsewhere'
+  assert.equal(id(panel(),'memo').attrs.value, 'edited elsewhere')
   click(id(panel(),'closeInfo'))
   assert.equal(ui.info, false)
   assert.equal(panel(), null)
@@ -267,10 +326,27 @@ test('system rows use the event icon and offer failed members another mention', 
   for (const [event,glyph] of Object.entries(icons)) {
     const row = key(tree,'m-' + event)
     assert.deepEqual(row.children[0], icon(glyph,14))
+    assert.equal(row.attrs.class.split(' ').includes('bad'), event === 'unfinished')
     assert.equal(all(row,'aria-label','重新点名').length, Number(event === 'unfinished'))
   }
+  room.people = []
+  const oldFailure = key(chat(),'m-unfinished')
+  assert.match(text(oldFailure), /@ada/)
+  assert.equal(all(oldFailure,'aria-label','重新点名').length, 0)
   click(button(tree,'重新点名'))
   assert.deepEqual(ui.mention.mock.calls[0].arguments, ['ada'])
+})
+
+test('join notices alone stay empty and each chat day gets one divider', ctx => {
+  const {ui,room,chat} = page(ctx)
+  const yesterday = now - 86400000
+  room.log = [1,2].map(id => ({kind:'system',id,at:yesterday,e:'joined',a:{tag:'ada',host:'local'}}))
+  assert.equal(transcript(ui,() => 'empty'), 'empty')
+  room.log.push({kind:'owner',id:3,at:yesterday,text:'yesterday'},
+    {kind:'owner',id:4,at:now,text:'today'}, {kind:'owner',id:5,at:now+1000,text:'later'})
+  const rows = id(chat(),'log').children
+  assert.deepEqual(rows.map(row => row.attrs.class === 'day' ? text(row) : row.attrs.key),
+    ['昨天','m-1','m-2','m-3','今天','m-4','m-5'])
 })
 
 test('chat shows both help directions, remote labels and historical names', ctx => {
@@ -308,6 +384,10 @@ test('a throwing send shows a retry with the same client through queue and deliv
   assert.match(text(row()), /发送中…/)
   ui.outbox.receive({room:{log:[{id:2},{client:'another'}]}})
   assert.deepEqual(ui.outbox.forRoom('home'), [entry])
+  ui.outbox.receive({accepted:entry.client})
+  ui.outbox.receive({error:{client:entry.client,code:'queue_full'}})
+  assert.doesNotMatch(text(row()), /未发送|重试|发送中/)
+  assert.equal(text(one(row(),'class','state')), '09:05')
   room.pending = [1]
   room.log = [{kind:'owner',id:1,at:now,text:'hello',client:entry.client}]
   ui.outbox.receive({room,accepted:entry.client})
