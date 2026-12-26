@@ -1,3 +1,4 @@
+import { applyAvatarPalette } from './avatar-palette.js'
 import { botAvatar } from './bot-avatar.js'
 import { turnDots } from './turn-dots.js'
 import { avatarStates, observeMotion } from './avatar-state.js'
@@ -259,6 +260,8 @@ document.addEventListener('pointerdown', e => {
 })
 wide.onchange = () => { ui.info = wide.matches; draw() }
 narrow.onchange = () => { ui.rail = false; draw() }
+applyAvatarPalette(kettu.theme)
+kettu.onTheme(theme => applyAvatarPalette(theme))
 language(kettu.locale)
 kettu.onLocale(locale => {
   language(locale)

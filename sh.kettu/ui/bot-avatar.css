@@ -1,10 +1,10 @@
 /* Ported from Kettu v0.1.108 (KettuAI/Kettu)
  * Copyright (C) 2026 Amigoer
  * SPDX-License-Identifier: AGPL-3.0-only
- * Modified 2026-12-25 for the Bot Groups custom view.
+ * Modified 2026-12-26 for the Bot Groups custom view.
  */
-/* Kettu's paper and pigments are theme constants. The custom view does not
-   receive these private tokens. Only the mixes and supporting inks vary by mode. */
+/* Kettu themes can override the paper colors. Use private tokens when exposed,
+   otherwise infer them from public tokens, falling back to Kettu's default papers. */
 .bot-avatar {
   --motion-scale: 1;
   --canvas: #ffffff;
@@ -37,14 +37,14 @@
   line-height: 1;
   text-transform: uppercase;
 }
-.bot-avatar[data-palette="fox"] { --c: #fa5615; }
-.bot-avatar[data-palette="slate"] { --c: #5d6e84; }
-.bot-avatar[data-palette="sage"] { --c: #2e9e64; }
-.bot-avatar[data-palette="indigo"] { --c: #4f5be6; }
-.bot-avatar[data-palette="amber"] { --c: #f2a516; --fg-weight: 60%; }
-.bot-avatar[data-palette="rose"] { --c: #e8457a; }
-.bot-avatar[data-palette="cyan"] { --c: #169cb8; }
-.bot-avatar[data-palette="plum"] { --c: #9455d0; }
+.bot-avatar[data-palette="fox"] { --c: var(--room-avatar-fox, #fa5615); }
+.bot-avatar[data-palette="slate"] { --c: var(--room-avatar-slate, #5d6e84); }
+.bot-avatar[data-palette="sage"] { --c: var(--room-avatar-sage, #2e9e64); }
+.bot-avatar[data-palette="indigo"] { --c: var(--room-avatar-indigo, #4f5be6); }
+.bot-avatar[data-palette="amber"] { --c: var(--room-avatar-amber, #f2a516); --fg-weight: 60%; }
+.bot-avatar[data-palette="rose"] { --c: var(--room-avatar-rose, #e8457a); }
+.bot-avatar[data-palette="cyan"] { --c: var(--room-avatar-cyan, #169cb8); }
+.bot-avatar[data-palette="plum"] { --c: var(--room-avatar-plum, #9455d0); }
 :root[data-theme="dark"] .bot-avatar {
   --limit-warn: #d4a017;
   --bright-yellow: #e5bd6a;
@@ -62,7 +62,7 @@
   flex: none;
   width: 12px;
   height: 12px;
-  color: #f2581b;
+  color: var(--room-avatar-dots, #f2581b);
   contain: strict;
   vertical-align: middle;
 }
