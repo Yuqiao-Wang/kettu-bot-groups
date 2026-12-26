@@ -2,6 +2,7 @@ import { language, t, title, reason } from './i18n.js'
 import { clock, day } from './text.js'
 import { byId, h, span, box, icon, avatar, button, render } from './dom.js'
 import { outbox, transcript, rememberScroll } from './chat.js'
+import { composer } from './compose.js'
 import { operations } from './actions.js'
 
 const wide = matchMedia('(min-width: 1041px)')
@@ -13,6 +14,7 @@ const ui = {
   draw, closeSide, showInfo, openDialog, closeDialog
 }
 ui.outbox = outbox(draw)
+const dock = composer(ui)
 const ops = ui.ops = operations(ui)
 let connectionTimer, sideOpener, dialogOpener
 
@@ -189,7 +191,7 @@ function draw() {
     rail(),
     h('section',{id:'chat',class:'chat',inert:overlay},
       header(room), alertBox(warning,true), alertBox(ui.error), ops.notice('refresh'),
-      transcript(ui, empty)),
+      transcript(ui, empty), dock()),
     overlay && h('div',{key:'scrim',class:'scrim',onclick:() => closeSide()})
   ])
   restore()

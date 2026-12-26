@@ -808,3 +808,27 @@ button[aria-busy=true]::before {
 .event .btn, .me .state .btn { flex: none; }
 .event > span, .me .state > span { min-width: 0; }
 mark.at { font-size: inherit; }
+
+.dock { min-width: 0; }
+.chips { max-height: 20dvh; overflow: auto; }
+.chip { min-width: 0; max-width: 100%; }
+.chip .avatar { flex: none; }
+.chip .clip { min-width: 1.5rem; }
+#stop, #send, #at { flex: none; }
+.composer { container-type: inline-size; }
+.composer textarea { max-height: 30dvh; }
+.composer textarea:focus-visible { outline: 1px solid var(--focus); border-radius: var(--radius-sm); }
+.composer .aud { display: block; max-height: 4.5rem; overflow: auto; }
+.composer .aud.bad { color: var(--danger); }
+.composer .count { font-size: var(--fs-xs); color: var(--text-secondary); }
+@container (max-width: 34rem) {
+  .composer .hint { display: none; }
+}
+#suggest { z-index: 2; }
+#suggest .clip { display: block; }
+#suggest .note { padding: .6rem; }
+@media (max-width: 420px) {
+  #send { padding-inline: .45rem; }
+  .composer .bar { gap: .2rem; }
+  .composer .count { position: absolute; top: -.2rem; right: 1rem; background: var(--bg-raised); }
+}
