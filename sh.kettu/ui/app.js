@@ -1,12 +1,11 @@
 import { watchRoster } from './roster-sync.js'
 import { applyAvatarPalette } from './avatar-palette.js'
-import { botAvatar } from './bot-avatar.js'
 import { turnDots } from './turn-dots.js'
 import { avatarStates, observeMotion } from './avatar-state.js'
 import { language, t, title, reason } from './i18n.js'
 import { clock, day } from './text.js'
 import { byId, h, span, box, icon, avatar, button, render } from './dom.js'
-import { outbox, transcript, rememberScroll } from './chat.js'
+import { outbox, cachedTranscript, rememberScroll } from './chat.js'
 import { composer } from './compose.js'
 import { infoPanel } from './panel.js'
 import { dialogContent } from './dialogs.js'
@@ -28,18 +27,7 @@ const dock = composer(ui)
 const panel = infoPanel(ui)
 const ops = ui.ops = operations(ui)
 let connectionTimer, sideOpener, dialogOpener
-let logTree, logSignature
-
-// Settings drafts, clocks and unrelated group updates do not change the transcript.
-function messages(room) {
-  const local = ui.outbox.forRoom(room.id).map(({client,error,accepted}) => [client,error,accepted])
-  const signature = JSON.stringify([room.id, room.seq, room.log, room.people, room.pending, local, [...ui.states]])
-  if (logSignature !== signature) {
-    logTree = transcript(ui, empty)
-    logSignature = signature
-  }
-  return logTree
-}
+let messages = cachedTranscript(ui)
 
 function connect() {
   clearTimeout(connectionTimer)
@@ -206,20 +194,6 @@ function alertBox(error, warning = false) {
       : button('dismiss','x',() => { ui.error = null; draw() },'sm icon'))
 }
 
-function empty(room) {
-  const none = !room.people.length
-  const hint = room.replyMode === 'mention' ? 'mentionPrompt' :
-    room.replyMode === 'all' ? 'allPrompt' : 'firstMessageHint'
-  return h('div', {class:'state-box',id:'empty'},
-    box('mark', icon(none ? 'users' : 'group',24)),
-    h('h3', {}, t(none ? 'firstMember' : 'firstMessage')),
-    h('p', {}, t(none ? 'firstMemberHint' : hint)),
-    none ? button('inviteMembers','plus',e => openDialog('inviteMembers',e.currentTarget),'primary')
-      : box('ideas',room.people.map(b => h('button',{key:b.key,onclick:() => ui.mention(b.tag)},
-        botAvatar(b,24), '@' + b.tag))),
-    none && box('steps',t('steps')))
-}
-
 function draw() {
   if (document.title !== t('title')) document.title = t('title')
   if (!ui.data) return render(app, connection())
@@ -232,7 +206,7 @@ function draw() {
     rail(),
     h('section',{id:'chat',class:'chat',inert:overlay},
       header(room), alertBox(warning,true), alertBox(ui.error), ops.notice('refresh'),
-      messages(room), dock()),
+      messages(), dock()),
     panel(),
     overlay && h('div',{key:'scrim',class:'scrim',onclick:() => closeSide()})
   ])
@@ -284,7 +258,7 @@ kettu.onTheme(theme => applyAvatarPalette(theme))
 language(kettu.locale)
 kettu.onLocale(locale => {
   language(locale)
-  logSignature = null
+  messages = cachedTranscript(ui)
   draw()
 })
 kettu.onMessage(receive)

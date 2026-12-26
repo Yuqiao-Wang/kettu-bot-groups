@@ -92,6 +92,35 @@ function reply(ui, m, person, tags, key, state) {
         remote && !m.sid && span('note',t('otherDevice')))))
 }
 
+function empty(ui, room) {
+  const none = !room.people.length
+  const hint = room.replyMode === 'mention' ? 'mentionPrompt' :
+    room.replyMode === 'all' ? 'allPrompt' : 'firstMessageHint'
+  return h('div', {class:'state-box',id:'empty'},
+    box('mark', icon(none ? 'users' : 'group',24)),
+    h('h3', {}, t(none ? 'firstMember' : 'firstMessage')),
+    h('p', {}, t(none ? 'firstMemberHint' : hint)),
+    none ? button('inviteMembers','plus',e => ui.openDialog('inviteMembers',e.currentTarget),'primary')
+      : box('ideas',room.people.map(b => h('button',{key:b.key,onclick:() => ui.mention(b.tag)},
+        botAvatar(b,24), '@' + b.tag))),
+    none && box('steps',t('steps')))
+}
+
+// Settings drafts, clocks and unrelated group updates do not change the transcript.
+export function cachedTranscript(ui) {
+  let logTree, logSignature
+  return () => {
+    const {room} = ui.data
+    const local = ui.outbox.forRoom(room.id).map(({client,error,accepted}) => [client,error,accepted])
+    const signature = JSON.stringify([room.id, room.seq, room.replyMode, room.log, room.people, room.pending, local, [...ui.states]])
+    if (logSignature !== signature) {
+      logTree = transcript(ui, room => empty(ui, room))
+      logSignature = signature
+    }
+    return logTree
+  }
+}
+
 function bottom(log) {
   return log.scrollHeight - log.clientHeight - log.scrollTop < 35
 }

@@ -2,7 +2,7 @@ import { world } from '../testing/world.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { operations } from '../sh.kettu/ui/actions.js'
-import { outbox, transcript } from '../sh.kettu/ui/chat.js'
+import { outbox, transcript, cachedTranscript } from '../sh.kettu/ui/chat.js'
 import { dialogContent } from '../sh.kettu/ui/dialogs.js'
 import { icon } from '../sh.kettu/ui/dom.js'
 import { language, t } from '../sh.kettu/ui/i18n.js'
@@ -496,3 +496,22 @@ test('clicking the member named all inserts a direct mention, never a broadcast'
   assert.equal(w.last().round,null)
   assert.deepEqual(w.state.handoffs.map(h=>h.bot),['a'])
 })
+
+for (const locale of ['zh-CN','en']) {
+  test('empty chat follows all reply modes without switching rooms in '+locale,ctx => {
+    const {ui,room,panel,sent,ack} = page(ctx)
+    language(locale)
+    room.replyMode = 'auto'
+    room.log = [{kind:'system',id:1,at:now,e:'joined',a:{tag:'ada',host:'local'}}]
+    const draw = cachedTranscript(ui)
+    const hint = () => text(id(draw(),'empty').children.find(node => node.tag === 'p'))
+    assert.equal(hint(),t('firstMessageHint'))
+    for (const [mode,expected] of [['mention','mentionPrompt'],['all','allPrompt'],['auto','firstMessageHint']]) {
+      click(key(panel(),mode))
+      assert.deepEqual(sent.at(-1),{type:'mode',mode,room:'home'})
+      room.replyMode = mode
+      ack('mode')
+      assert.equal(hint(),t(expected))
+    }
+  })
+}
