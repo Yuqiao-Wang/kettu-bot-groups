@@ -3,7 +3,7 @@
   "name": "bot-roundtable",
   "version": "0.4.0",
   "license": "AGPL-3.0-only",
-  "description": "Group conversations with Kettu Bots on this computer and paired computers. Role-based routing, mentions and shared group memory.",
+  "description": "Group chats with Kettu Bots on this and paired computers. Role-based routing, mentions and shared group memory.",
   "extensions": {
     "sh.kettu": {
       "format": 1,
@@ -14,8 +14,8 @@
         "zh-CN": "Bot 群聊"
       },
       "description": {
-        "en": "Group conversations with Kettu Bots on this computer and paired computers. Role-based routing, mentions and shared group memory.",
-        "zh-CN": "与本机和配对电脑上的 Kettu Bot 群聊。可以按职责自动选择成员、用 @ 点名，并共享群记忆。"
+        "en": "Group chats with Kettu Bots on this and paired computers. Role-based routing, mentions and shared group memory.",
+        "zh-CN": "本机和配对电脑上的 Bot 群聊：按职责分派、点名、共享群记忆。"
       },
       "script": "./sh.kettu/main.js",
       "permissions": [

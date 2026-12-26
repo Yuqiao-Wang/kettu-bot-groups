@@ -6,7 +6,7 @@
 
 ## 开始使用
 
-1. 在 Kettu 的「市场 → 添加 → GitHub」填写仓库地址，选择「Bot 群聊」并核对权限。要跨机使用，每台电脑都应从相同来源安装同一版本，保持在线。文件夹开发版与 GitHub 版的插件编号、数据和跨机通道彼此独立。卸载会删除对应安装的数据。
+1. 在 Kettu 市场安装「Bot 群聊」，或在「市场 → 添加 → GitHub」填写本仓库地址，选择「Bot 群聊」并核对权限。要跨机使用，每台电脑都应从相同来源安装同一版本，保持在线。市场版、GitHub 版和文件夹开发版的插件编号、数据和跨机通道彼此独立。卸载会删除对应安装的数据。
 2. 在侧栏打开「Bot 群聊」。点群列表旁的 ＋，勾选成员或只填群名。选人会建议群名，手动修改后保留你的输入。群里也可以从「成员 → 邀请」继续添加。窄窗口用左上角的群聊按钮切群。
 3. 在「成员」中展开成员旁的更多菜单，填写职责并保存。群内代号以这里为准，重名会加编号。在「群记忆」写下共享背景和决定。群主机须能交接任务，Bot 所在的电脑负责执行，只读讨论也可能消耗模型额度。
 4. 输入 `@代号` 可点名一位或多位成员，按出现顺序答复。`@所有人` 或 `@all` 会让全员依次参与。Enter 发送，Shift+Enter 换行。页面发送超时后用原消息的「重试」可沿用同一编号。
@@ -49,7 +49,7 @@
 
 ## English
 
-Install **Bot Groups** from this repository via **Marketplace → Add → GitHub** on each paired computer. Use the same source and version on every host. Folder installations have separate IDs and data and cannot communicate with GitHub installations. Uninstalling removes that installation’s data. Handoff must be available and the host must be online. Read-only discussions may use model quota.
+Install **Bot Groups** from the Kettu Marketplace, or from this repository via **Marketplace → Add → GitHub**, on each paired computer. Use the same source and version on every host. Marketplace, GitHub and folder installations have separate IDs and data and cannot communicate with each other. Uninstalling removes that installation’s data. Handoff must be available and the host must be online. Read-only discussions may use model quota.
 
 1. Open Bot Groups in the sidebar. Select **+**, choose members and edit the suggested name, or create an empty group. Open **Members** to invite more Bots, edit their roles, and manage the group. Write shared decisions in **Memory**. In a narrow window, use the top-left menu to change groups.
 2. Type one or more handles such as `@ada @ben` or use `@all`. Press Enter to send and Shift+Enter for a new line. Retry a timed-out post from the same message to reuse its ID. The default selects up to three members by role, with keyword matching when the model fails, times out or returns no valid members. Choose **Everyone** or **Only when mentioned** per group. The latter saves unaddressed posts without dispatching work.
@@ -94,4 +94,4 @@ Use Kettu’s `create_plugin` for the development folder to provide the matching
 
 ## 许可 / License
 
-[AGPL-3.0-only](LICENSE). 折纸头像、状态动画与九点动效改编自 [Kettu v0.1.108](https://github.com/KettuAI/Kettu/tree/v0.1.108)，版权归原作者所有。Origami avatars, state animations and turn dots adapted from Kettu v0.1.108, Copyright © 2026 Amigoer. The adapted files retain their source and modification notices.
+[AGPL-3.0-only](LICENSE). 折纸头像、状态动画与九点动效改编自 [Kettu v0.1.108](https://github.com/KettuAI/Kettu/tree/v0.1.108)，版权归原作者所有。Origami avatars, state animations and turn dots adapted from Kettu v0.1.108, Copyright © 2026 Amigoer. The adapted files retain their source and modification notices. 封面图中的折纸动物取自 Kettu 官方「折纸动物」头像包 1.1.0（MIT）。The cover icon uses figures from Kettu’s Origami Animals avatar pack 1.1.0 (MIT).
