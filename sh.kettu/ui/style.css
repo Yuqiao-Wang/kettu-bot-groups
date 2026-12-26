@@ -851,3 +851,30 @@ mark.at { font-size: inherit; }
 @media (max-width: 720px) {
   .info { width: 100%; }
 }
+
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100vw - 1rem);
+  max-height: calc(100dvh - 1.5rem);
+}
+dialog header, dialog .foot { flex: none; }
+dialog .body {
+  overflow: auto;
+  grid-template-columns: minmax(0,1fr);
+}
+dialog .foot { flex-wrap: wrap; }
+dialog .foot .btn, dialog .pick .btn { flex: none; }
+dialog .body > *, .split > *, .hosts button { min-width: 0; }
+dialog .pick b { display: block; font-weight: 500; }
+.hosthead { flex-wrap: wrap; }
+.hosthead .note { color: inherit; }
+.candidates section + section { margin-top: .8rem; }
+.switch[aria-busy=true]::before { position: absolute; left: -.95rem; top: 0; }
+dialog [aria-live] { overflow: auto; max-height: 25dvh; }
+@media (max-width: 420px) {
+  dialog .body { padding-inline: .75rem; }
+  .pick { padding-inline: 0; gap: .45rem; }
+  dialog .foot { padding-inline: .6rem; gap: .25rem; }
+  dialog .foot .btn { white-space: normal; height: auto; min-height: 2.15rem; max-width: 100%; }
+}

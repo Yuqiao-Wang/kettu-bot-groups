@@ -1,0 +1,133 @@
+import { t, reason } from './i18n.js'
+import { h, span, box, button, avatar, icon } from './dom.js'
+import { toggle } from './panel.js'
+
+function hostLabel(host, hosts) {
+  const name = host.missing ? t('unpaired') : host.name
+  const duplicate = hosts.some(h => h.id !== host.id && (h.missing ? t('unpaired') : h.name) === name)
+  return duplicate ? name + ' · ' + host.id.slice(-6) : name
+}
+
+function invite(ui, run) {
+  const {data, dialog, ops} = ui
+  const search = dialog.query.trim().toLowerCase()
+  const existing = new Set(data.room.people.map(b => b.key))
+  const groups = []
+  for (const host of [{id:'local',name:t('local')},...data.hosts]) {
+    const name = hostLabel(host,data.hosts)
+    const local = host.id === 'local'
+    const candidates = data.bots.filter(b => b.host === host.id &&
+      [name,b.handle,b.name,b.role].join(' ').toLowerCase().includes(search))
+    if (search && !candidates.length) continue
+    const status = !host.online ? t('offline') : host.found == null ?
+      t('noList') : t('online') + ' · ' + t('found',{n:host.found})
+    groups.push(h('section',{key:host.id},
+      box('hosthead',icon('monitor',14),span('',name),
+        !local && span(host.online ? 'dot ok' : 'dot'), !local && span('note',status)),
+      local && !candidates.length && box('note',t('noBots')),
+      candidates.map((b,index) => h('div',{key:b.key,class:'pick'},
+        avatar(b.name,index,'sm'),
+        box('grow',h('b',{class:'clip'},b.name),
+          h('small',{},'@' + b.handle + (b.role ? ' · ' + b.role : ''))),
+        existing.has(b.key) ? span('badge',t('inGroup')) :
+          button('add','plus',() => run({type:'invite',key:b.key},'added'),'primary sm',
+            {...ops.attrs('dialog',b.key),'aria-label':t('add') + ' ' + b.name})))))
+  }
+  return [
+    h('input',{type:'search',key:'search',id:'search',class:'field',placeholder:t('search'),
+      'aria-label':t('search'),value:dialog.query,
+      oninput:e => { dialog.query = e.target.value; ui.draw() }}),
+    h('div',{key:'hosts',class:'candidates'},groups.length ? groups : box('note',t('noMatch'))),
+    h('p',{class:'note'},t('scanHint'))
+  ]
+}
+
+function sharing(ui, run) {
+  const {data, dialog, ops} = ui
+  // Old grants remain revocable even when the directory no longer knows either side.
+  const hosts = new Map(data.hosts.map(h => [h.id,h]))
+  for (const grant of data.shared) {
+    if (!hosts.has(grant.host)) hosts.set(grant.host,{id:grant.host,missing:true})
+  }
+  const all = [...hosts.values()]
+  const host = hosts.get(dialog.host) || all[0]
+  if (!host) return box('note',t('noHosts'))
+  dialog.host = host.id
+  const label = hostLabel(host,all)
+  const grants = new Set(data.shared.filter(g => g.host === host.id).map(g => g.id))
+  const bots = new Map(data.bots.filter(b => b.host === 'local' && (!host.missing || grants.has(b.id)))
+    .map(b => [b.id,b]))
+  for (const id of grants) {
+    if (bots.has(id)) continue
+    const old = data.room.people.find(b => b.host === 'local' && b.id === id)
+    bots.set(id, {id,name:old?.name || id,handle:old?.handle,missing:true})
+  }
+  return [
+    h('p',{class:'note'},t('shareHint')),
+    box('callout',icon('alert'),span('',t('risk'))),
+    box('split',
+      box('hosts',all.map(other => h('button',{
+        key:other.id,'aria-pressed':String(other.id === host.id),
+        onclick:() => { dialog.host = other.id; ops.clear('dialog'); ui.draw() }
+      },span(other.online ? 'dot ok' : 'dot'),span('grow',hostLabel(other,all)),
+      !other.online && span('note',t('offline'))))),
+      h('div',{key:host.id,class:'grants'},
+        !bots.size && box('note',t('noBots')),
+        [...bots.values()].map((b,index) => {
+          const shared = grants.has(b.id)
+          const detail = [b.handle && '@' + b.handle, b.missing && t('gone'),
+            shared ? t('shared',{label}) : t('notShared')].filter(Boolean).join(' · ')
+          return h('div',{key:b.id,class:'pick'},
+            avatar(b.name,index,'sm'),
+            box('grow',h('b',{},b.name),h('small',{class:'clip',title:detail},detail)),
+            toggle(t('shareToggle',{label,name:b.name}), shared, () =>
+              run({type:'share',host:host.id,id:b.id,on:!shared}),ops.attrs('dialog',b.id)))
+        })))
+  ]
+}
+
+export function dialogContent(ui) {
+  const {dialog, ops, data, closeDialog} = ui
+  const {type, member} = dialog
+  function run(command, success = 'updated', close = false) {
+    if (dialog.room !== data.room.id) {
+      ui.error = {code:'switched'}
+      ui.draw()
+      return
+    }
+    ops.run('dialog',[command],success,() => {
+      if (ui.dialog === dialog && close) {
+        if (ui.rail) ui.rail = false
+        closeDialog()
+      }
+    })
+  }
+  let body
+  let footer = [button('done',null,closeDialog,'primary')]
+  const cancel = button('cancel',null,closeDialog)
+  if (type === 'create') {
+    const create = () => run({type:'create',title:dialog.name},'',true)
+    body = [
+      h('label',{for:'newName'},t('groupName')),
+      h('input',{id:'newName',class:'field',maxlength:32,value:dialog.name,placeholder:t('groupName'),
+        oninput:e => { dialog.name = e.target.value },
+        onkeydown:e => { if (e.key === 'Enter' && !e.isComposing) create() }})
+    ]
+    footer = [cancel,button('createButton',null,create,'primary',ops.attrs('dialog'))]
+  } else if (type === 'remove') {
+    body = h('p',{class:'note'},t('removeHint',{tag:member.tag}))
+    footer = [cancel,button('remove','trash',() => run({type:'remove',key:member.key},'',true),
+      'danger line',ops.attrs('dialog'))]
+  } else if (type === 'inviteMembers') {
+    body = invite(ui,run)
+    footer.unshift(button('scan','reload',() => run({type:'scan'}),'line',ops.attrs('dialog','scan')),span('grow'))
+  } else body = sharing(ui,run)
+  return [
+    h('header',{key:'heading'},h('h3',{id:'dialogTitle'},t(type)),button('dismiss','x',closeDialog,'icon')),
+    h('div',{key:'body',class:'body'},body),
+    h('div',{key:'result','aria-live':'polite'},ops.notice('dialog'),
+      ui.error && box('notice bad',reason(ui.error)),
+      data.warning && box('notice bad',reason(data.warning))),
+    h('div',{key:'footer',class:'foot'},footer)
+  ]
+}

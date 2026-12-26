@@ -4,6 +4,7 @@ import { byId, h, span, box, icon, avatar, button, render } from './dom.js'
 import { outbox, transcript, rememberScroll } from './chat.js'
 import { composer } from './compose.js'
 import { infoPanel } from './panel.js'
+import { dialogContent } from './dialogs.js'
 import { operations } from './actions.js'
 
 const wide = matchMedia('(min-width: 1041px)')
@@ -43,7 +44,10 @@ function receive(msg) {
     if (ui.error?.code === 'no_response' || !app.querySelector('#chat')) ui.error = null
   }
   ui.outbox.receive(msg)
-  if (!ops.receive(msg) && msg.error && msg.error.client == null) ui.error = msg.error
+  const handled = ops.receive(msg)
+  if (msg.error && msg.error.client == null && (!handled || (ui.dialog && !ops.notice('dialog')))) {
+    ui.error = msg.error
+  }
   draw()
 }
 
@@ -63,17 +67,19 @@ function showInfo(tab, opener) {
 }
 function openDialog(type, opener, member) {
   dialogOpener = opener
+  ui.error = null
   ui.more = false
   ui.dialog = {type, member, room:ui.data.room.id, query:'', name:''}
   ops.clear('dialog')
   draw()
   modal.showModal()
+  modal.querySelector('input')?.focus()
 }
 function closeDialog() {
   modal.close()
   ui.dialog = null
   draw()
-  if (dialogOpener?.isConnected) dialogOpener.focus()
+  if (dialogOpener?.isConnected && dialogOpener.getClientRects().length) dialogOpener.focus()
   else byId('more')?.focus()
 }
 modal.oncancel = e => {
@@ -108,7 +114,7 @@ function groupRow(g) {
   return h('button', {
     key:g.id, class:'group', title:name, 'aria-current':String(g.id === room.id),
     onclick:() => {
-      if (g.id !== room.id) ops.run('pick', [{type:'pick', id:g.id}], 'updated', () => { ui.rail = false })
+      if (g.id !== room.id) ops.run('pick', [{type:'pick', id:g.id}], '', () => { ui.rail = false })
       else if (ui.rail) closeSide()
     }
   }, avatar(name), span('grow',
@@ -197,6 +203,8 @@ function draw() {
     panel(),
     overlay && h('div',{key:'scrim',class:'scrim',onclick:() => closeSide()})
   ])
+  if (ui.dialog) render(modal, dialogContent(ui))
+  else if (modal.childNodes.length) render(modal, [])
   restore()
 }
 

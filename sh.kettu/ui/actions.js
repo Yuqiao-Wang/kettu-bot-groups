@@ -1,5 +1,5 @@
 import { reason, t } from './i18n.js'
-import { h, span } from './dom.js'
+import { h } from './dom.js'
 
 // Only one settings operation can be acknowledged at a time. Sends have client IDs
 // and are tracked independently. A member edit may need two ordered operations.
@@ -12,7 +12,15 @@ export function operations(ui) {
     const current = job
     clearTimeout(current.timer)
     job = null
-    feedback.set(current.address, {error, success:current.success})
+    if (error || current.success) {
+      const entry = {error, success:current.success}
+      feedback.set(current.address, entry)
+      if (!error) setTimeout(() => {
+        if (feedback.get(current.address) !== entry) return
+        feedback.delete(current.address)
+        ui.draw()
+      }, 3000)
+    }
     if (!error) current.complete?.()
   }
 
@@ -58,8 +66,10 @@ export function operations(ui) {
     return h('p', {key:'notice-' + place, class:'notice ' + (entry.error ? 'bad' : ''), role:'status'},
       entry.error ? reason(entry.error) : t(entry.success))
   }
-  function attrs(place) {
-    const waiting = job?.address === address(place)
+  function attrs(place, target) {
+    const cmd = job?.command
+    const waiting = job?.address === address(place) &&
+      (!target || target === (cmd.key || cmd.id || cmd.type))
     return {disabled:!!job, 'aria-busy':String(waiting)}
   }
   return {run, receive, notice, attrs, clear:place => feedback.delete(address(place))}
