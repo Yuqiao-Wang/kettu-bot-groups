@@ -307,3 +307,39 @@ test('a peer can answer before a slow send acknowledges, without replay', {timeo
   assert.equal(w.room().active,null)
   assert.equal(w.plugin.remoteSent.filter(m => m.payload.op === 'ask').length,1)
 })
+
+test('the native detail links a help response to the question it answers',async () => {
+  const w = world()
+  await w.invite()
+  await w.send('@ada hi')
+  await w.answer('@ben which port?')
+  const ask = w.room().seq
+  await w.wake()
+  await w.answer('8080')
+  const reply = w.room().seq
+  const detail = id => view(w,'message',{group:'home',id:String(id)})
+  assert.equal((await detail(reply)).fields[1].value,'#'+ask)
+  await w.wake()
+  await w.answer('use port 8080')
+  assert.equal((await detail(w.room().seq)).fields[1].value,'#'+reply)
+})
+
+test('a native form without its original group never sends to the current room',async () => {
+  const w = world()
+  await w.invite()
+  const result = await act(w,'compose','send',{}, {text:'@ada hi'})
+  assert.match(result.error,/Group not found/)
+  assert.equal(w.state.handoffs.length,0)
+})
+
+test('a transient failed read without a diagnostic also keeps the same request',async () => {
+  const w = world()
+  await w.invite()
+  await w.send('@ada hi')
+  w.state.read = () => ({failed:true})
+  await w.wake()
+  w.state.read = null
+  await w.answer('recovered')
+  assert.equal(w.room().log.at(-1).text,'recovered')
+  assert.equal(w.state.handoffs.length,1)
+})

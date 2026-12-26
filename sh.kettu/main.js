@@ -237,7 +237,7 @@ async function tool(name,args) {
     return JSON.parse(raw)
   }
   if (v.failed || !v.data) {
-    if (v.text) throw Error(v.text)
+    if (v.text || (name === 'read_bot_work' && v.failed)) throw Error(v.text || 'Read failed')
     throw problem('invalid_data')
   }
   return v.data
@@ -575,7 +575,7 @@ function received(r,data){
   const message = r.log.at(-1)
   if (b.host === SELF && data.sid) message.sid = data.sid
   if (data.cut) message.cut = true
-  message.replyTo = a.seq
+  message.replyTo = j.replyTo || a.seq
   message.mode = a.route?.mode || oldRoute(a).mode
   message.source = b.host === SELF ? SELF : b.label
   a.done ||= []
@@ -586,7 +586,10 @@ function received(r,data){
   } else if (asker) {
     r.log.at(-1).re = {kind:'ask', tag:asker}
     const resume = a.queue[0]
-    if (resume?.back && resume.tag === asker) resume.answerBy = b.tag
+    if (resume?.back && resume.tag === asker) {
+      resume.answerBy = b.tag
+      resume.replyTo = message.id
+    }
   }
   if(a.ticket)r.log.at(-1).thread=a.ticket
   const ask=text.split('\n').pop().trim().match(/^[@＠]([a-z0-9][a-z0-9_-]*)[\s,，:：]+(.{2,700})$/i)
@@ -594,7 +597,7 @@ function received(r,data){
     const tag=ask[1].toLowerCase(),chain=(j.chain||[]).concat(b.tag)
     if(member(r,tag)&&!chain.includes(tag)&&j.depth<2&&a.sent+a.queue.length+2<=a.limit){
       a.queue=a.queue.filter(k=>k.tag!==tag||k.back||k.from)
-      a.queue.unshift({tag,from:b.tag,ask:ask[2],depth:j.depth+1,chain},
+      a.queue.unshift({tag,from:b.tag,ask:ask[2],depth:j.depth+1,chain,replyTo:message.id},
                       {tag:b.tag,back:true,depth:j.depth})
     } else system(r,'not_forwarded',{tag},'本次提及未转交，成员不在群内、已在求助链中或已到轮次上限。')
   }
@@ -1289,7 +1292,8 @@ kettu.on('view.action', ({view, action, params, values, row, locale}) => nativeR
       await commit()
       return {open:openView('history',room.id)}
     }
-    const r = byId(params?.group || db.selected)
+    // Only the root history pane can be opened without group parameters.
+    const r = byId(params?.group || (view === 'history' ? db.selected : null))
     requireInput(r,'missing_group')
     if (view === 'compose' && action === 'send') return await nativePost(r,values,locale)
     if (view === 'history' && action.startsWith('stop-')) {
