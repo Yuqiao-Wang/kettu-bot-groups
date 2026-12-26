@@ -107,6 +107,7 @@ async function publish(extra={},frame){
 async function commit(extra={}) {
   await persist()
   await publish(extra)
+  await kettu.call('views.refresh',{view:'history'}).catch(()=>{})
 }
 function mentions(text) {
   const out=[]
@@ -448,11 +449,42 @@ async function ui({view,message:m,frame}){
   }catch(e){if(!db)throw e;await publish({error:cap(e.message,240)},frame)}
 }
 kettu.on('ui.message',event=>enqueue(()=>ui(event)))
-kettu.on('view.data',()=>enqueue(async()=>({
-  rows:byId(db.selected).log.slice(-40).map(m=>({id:'m'+m.id,title:m.who+' · '+m.text.slice(0,110)})),
-  empty:{title:'请在桌面版 Bot 群聊中开始对话'}
-})))
-
+// Android/iOS Workbench: the native panel talks to the same host-side rooms.
+const openView=(view,id)=>({view,params:{group:id}})
+kettu.on('view.data',({view,params}={})=>enqueue(async()=>{
+  const g=byId(params?.group||db.selected)
+  if(view==='groups')return {
+    rows:db.rooms.map(x=>({id:x.id,title:x.title,subtitle:x.people.length+' 位成员 · '+(x.note||'查看群聊'),
+      actions:[{id:'read',label:'进入',open:openView('history',x.id)}]}))
+  }
+  check(g,'找不到这个群聊')
+  if(view==='compose')return {
+    fields:[{key:'text',type:'text',label:g.title+' · 发消息',required:true,lines:5,maxLength:1800,
+      description:g.people.map(m=>'@'+m.tag+' '+m.name).join(' · ').slice(0,290)||'请先在电脑上邀请成员',placeholder:'输入消息，或用 @代号 点名'}],
+    submit:{id:'send',label:'发送到群聊',disabled:!g.people.length,confirm:'消息将发给本群相关成员，可能使用模型额度。'}
+  }
+  return {
+    actions:[{id:'write',label:'发消息',open:openView('compose',g.id),disabled:!g.people.length},
+      {id:'choose',label:'切换群聊',open:{view:'groups'}}],
+    rows:[{id:'room',title:g.title,subtitle:(g.note||'群聊')+' · '+g.people.length+' 位成员'},
+      ...g.log.slice(-60).reverse().map(m=>({id:'m'+m.id,title:(m.tag?'@'+m.tag:m.who)+' · '+m.text.slice(0,128),
+        ...(m.text.length>128?{subtitle:m.text.slice(128,425)}:{})}))],
+    empty:{title:'请先在桌面端建群'}
+  }
+}))
+kettu.on('view.action',({view,action,params,values})=>enqueue(async()=>{
+  const g=byId(params?.group)
+  if(!g||view!=='compose'||action!=='send')return {error:'请重新打开群聊。'}
+  const text=cap(values?.text,1800)
+  if(!text||!g.people.length||g.pending.length>=8)return {error:'请输入消息，确认群里有成员且队列未满。'}
+  const explicit=mentions(text)
+  const tags=explicit.includes('all')||/[@＠]所有人/.test(text)?g.people.map(x=>x.tag):explicit
+  if(tags.some(t=>!member(g,t))||(!tags.length&&/(?:^|\s)[@＠]/.test(text)))return {error:'请使用成员的群内代号。'}
+  say(g,'我',text,'','owner')
+  g.pending.push({text,tags,seq:g.seq})
+  await commit()
+  return {notice:'消息已加入队列',open:openView('history',g.id)}
+}))
 // Optional main-chat tool. The caller cannot supply its own Bot identity.
 // A group must explicitly allow that member to post. Only the proposed public question travels.
 const replies=new Map()
