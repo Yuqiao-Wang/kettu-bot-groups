@@ -515,3 +515,64 @@ for (const locale of ['zh-CN','en']) {
     }
   })
 }
+
+test('member and group avatar controls open editors and keep roster identity',ctx => {
+  const {panel,ui,chat,room} = page(ctx)
+  click(id(panel(),'editGroupAvatar'))
+  const tile = button(panel(),'编辑成员头像 @ada')
+  click(tile)
+  room.log = [{kind:'bot',at:now,id:2,text:'hello',tag:'ada',author:'a'}]
+  click(button(chat(),'编辑成员头像 @ada'))
+  assert.deepEqual(ui.openDialog.mock.calls.map(c=>[c.arguments[0],c.arguments[2]?.key]),
+    [['groupAvatar',undefined],['memberAvatar','a'],['memberAvatar','a']])
+})
+
+test('group avatar dialog previews the saved animal, edits palette and validates text before saving',ctx => {
+  const {ui,dialog,room,sent,ack} = page(ctx,'groupAvatar')
+  room.avatar = {kind:'preset',preset:'owl',palette:'plum'}
+  assert.equal(one(id(dialog(),'avatarPreview'),'data-fig','owl').attrs['data-state'],'idle')
+  click(id(dialog(),'avatar-monogram'))
+  input(id(dialog(),'avatarText'),'ABC')
+  assert.equal(button(dialog(),t('save')).attrs.disabled,true)
+  input(id(dialog(),'avatarText'),'林🌿')
+  click(id(dialog(),'palette-sage'))
+  assert.match(text(id(dialog(),'avatarPreview')),/林🌿/)
+  click(button(dialog(),t('save')))
+  assert.deepEqual(sent,[{room:'home',type:'avatar',target:'group',avatar:{kind:'monogram',text:'林🌿',palette:'sage'}}])
+  ack('avatar')
+  assert.equal(ui.dialog,null)
+})
+
+test('member avatar can follow latest Bot, select a preset, cancel or restore following',ctx => {
+  const {ui,room,dialog,sent} = page(ctx,'memberAvatar')
+  const bot = room.people[0] = {...ada,avatar:{kind:'preset',preset:'fox',palette:'fox'}}
+  assert.equal(id(dialog(),'avatar-auto').attrs['aria-pressed'],'true')
+  bot.avatar = {kind:'monogram',text:'AK',palette:'cyan'}
+  assert.match(text(id(dialog(),'avatarPreview')),/AK/)
+  click(id(dialog(),'avatar-preset'))
+  click(id(dialog(),'animal-owl'))
+  click(id(dialog(),'palette-cyan'))
+  assert.ok(one(id(dialog(),'avatarPreview'),'data-fig','owl'))
+  click(button(dialog(),t('cancel')))
+  assert.deepEqual(sent,[])
+  bot.customized = true
+  bot.originalAvatar = {kind:'preset',preset:'whale',palette:'sage'}
+  ui.dialog = {type:'memberAvatar',member:bot,room:'home'}
+  click(id(dialog(),'avatar-auto'))
+  assert.ok(one(id(dialog(),'avatarPreview'),'data-fig','whale'))
+  click(button(dialog(),t('save')))
+  assert.deepEqual(sent,[{room:'home',type:'avatar',target:'member',key:ada.key,avatar:null}])
+})
+
+test('photo editor shows the stored thumbnail and rejects an unsupported or oversized selection',async ctx => {
+  const {room,dialog,sent} = page(ctx,'groupAvatar')
+  const src = 'data:image/webp;base64,UklGRk4AAABXRUJQVlA4IEIAAAAQBACdASpAAEAAPm02mEkkIyKhIggAgA2JaQB2APwAACTYCvELjALiAAD+7kMf//iGej1Ml3//zBK/IN1yAAAAAAA='
+  room.avatar = {kind:'photo',src}
+  assert.equal(one(id(dialog(),'avatarPreview'),'src',src).tag,'img')
+  for (const file of [{type:'image/svg+xml',size:200},{type:'image/png',size:9000000}]) {
+    await id(dialog(),'avatarFile').attrs.onchange({target:{files:[file]}})
+    assert.match(text(dialog()),/无法读取图片/)
+    assert.equal(button(dialog(),t('save')).attrs.disabled,true)
+  }
+  assert.deepEqual(sent,[])
+})

@@ -1,3 +1,5 @@
+import { botAvatar } from './bot-avatar.js'
+import { avatarButton } from './avatars.js'
 import { watchRoster } from './roster-sync.js'
 import { applyAvatarPalette } from './avatar-palette.js'
 import { turnDots } from './turn-dots.js'
@@ -82,7 +84,7 @@ function openDialog(type, opener, member) {
   ops.clear('dialog')
   draw()
   modal.showModal()
-  modal.querySelector('input')?.focus()
+  modal.querySelector('.avatar-modes [aria-pressed=true],input:not([hidden])')?.focus()
 }
 function closeDialog() {
   modal.close()
@@ -133,7 +135,7 @@ function groupRow(g) {
       if (g.id !== room.id) ops.run('pick', [{type:'pick', id:g.id}], '', () => { ui.rail = false })
       else if (ui.rail) closeSide()
     }
-  }, avatar(name), span('grow',
+  }, g.avatar ? botAvatar({name,avatar:g.avatar}) : avatar(name), span('grow',
     span('rowline', h('b', {class:'grow clip'}, name),
       last && h('time', {}, when[0] === 'today' ? clock(last.at) : t(...when))),
     span('line2', span(g.needs ? 'badge attn clip' : 'clip', line))),
@@ -173,6 +175,7 @@ function header(room) {
       draw()
       byId('new').focus()
     },'icon only-narrow',{id:'switch'}),
+    avatarButton(ui),
     box('grow', h('h1',{class:'clip',title:title(room)},title(room)),
       h('small',{class:'clip'},summary(room.people))),
     tab('people','users'), tab('memory','note'),

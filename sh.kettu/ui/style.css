@@ -884,3 +884,48 @@ dialog [aria-live] { overflow: auto; max-height: 25dvh; }
   flex: none; height: 1.6rem; width: 1.6rem; display: grid; place-items: center;
   border: 1px solid var(--border-strong); border-radius: var(--radius-lg);
 }
+
+/* Group and member portraits */
+button.bot-avatar { align-self: flex-start; }
+.chat > .top button.bot-avatar { align-self: center; }
+button.bot-avatar:hover { outline: 2px solid var(--focus); outline-offset: 1px; }
+.avatar-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.avatar-preview { gap: 1rem; padding-block: .45rem; }
+.avatar-preview b { display: block; font-size: var(--fs-md); margin-bottom: .2rem; }
+.avatar-modes, .animal-picker, .color-picker { display: grid; align-items: center; gap: .35rem; }
+.avatar-modes {
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  padding: .25rem;
+  background: var(--bg-subtle);
+  border-radius: var(--r-card);
+}
+.avatar-modes button {
+  color: var(--text-secondary);
+  padding: .4rem .1rem;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  height: 100%;
+}
+.avatar-modes button[aria-pressed=true] {
+  background: var(--bg-raised);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+.animal-picker { grid-template-columns: repeat(6,minmax(0,1fr)); }
+.color-picker { grid-template-columns: repeat(8,minmax(0,1fr)); }
+.animal-picker button, .color-picker button { display: grid; place-items: center; min-height: 2.25rem; }
+.animal-picker button { padding-block: .4rem; }
+.animal-picker button:hover,.color-picker button:hover { background: var(--bg-hover); }
+.animal-picker [aria-pressed=true] { background: var(--primary-from); outline: 1px solid var(--focus); }
+.color-picker .bot-avatar.swatch {
+  --tile: 1.35rem;
+  background: var(--c);
+  border-radius: 50%;
+}
+.color-picker [aria-pressed=true] .swatch { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+#avatarText[aria-invalid=true] { border-color: var(--danger); }
+@media (max-width: 390px) {
+  .animal-picker { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .avatar-modes { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .color-picker { gap: .15rem; }
+}

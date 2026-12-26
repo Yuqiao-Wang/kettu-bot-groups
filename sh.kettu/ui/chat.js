@@ -1,3 +1,4 @@
+import { avatarButton } from './avatars.js'
 import { botAvatar } from './bot-avatar.js'
 import { t, eventText, reason } from './i18n.js'
 import { day, clock, markdown, highlights } from './text.js'
@@ -76,7 +77,7 @@ function reply(ui, m, person, tags, key, state) {
   const source = m.source ?? (person?.host !== 'local' && person?.label)
   const remote = source && source !== 'local'
   return h('article', {key,class:'msg'},
-    botAvatar(person || {name},32,state),
+    person ? avatarButton(ui,person,state) : botAvatar({name},32,state),
     box('grow',
       m.re && box('thread',icon('reply',13),span('',prose(highlights(t(m.re.kind, m.re),tags)))),
       box('who',h('b',{},name),span('','@' + m.tag),

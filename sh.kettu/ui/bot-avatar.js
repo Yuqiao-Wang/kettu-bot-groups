@@ -1,7 +1,7 @@
 /* Ported from Kettu v0.1.108 (KettuAI/Kettu)
  * Copyright (C) 2026 Amigoer
  * SPDX-License-Identifier: AGPL-3.0-only
- * Modified 2026-12-25 for the Bot Groups custom view.
+ * Modified 2026-12-26 for the Bot Groups custom view.
  */
 // bot-figure.tsx and bot-avatar.tsx adapted to the keyed page renderer.
 import { h, span } from './dom.js'
@@ -97,6 +97,7 @@ export function botAvatar(bot, size = 32, state = 'idle') {
   const avatar = bot.avatar
   const preset = avatar?.kind === 'preset' && Object.hasOwn(BOT_FIGURES,avatar.preset) && avatar.preset
   const letters = avatar?.kind === 'monogram' && avatar.text.trim()
+  const photo = avatar?.kind === 'photo' && /^data:image\/(?:webp|jpeg);base64,/.test(avatar.src)
   const palette = preset || letters ? avatar.palette : 'slate'
   const offline = bot.state === 'offline'
   const marks = size >= 28
@@ -104,11 +105,13 @@ export function botAvatar(bot, size = 32, state = 'idle') {
   const attrs = {
     class:'bot-avatar', 'aria-hidden':'true', 'data-palette':palette,
     'data-paused':state === 'paused', 'data-offline':offline,
-    style:'--tile:' + size + 'px;--letter:' + Math.round(size * 0.44) / 13 + 'rem'
+    style:'--tile:' + size + 'px;--letter:' + Math.round(size * (letters && [...letters].length > 1 ? 0.35 : 0.44)) / 13 + 'rem'
   }
   const initial = Array.from(bot.name?.trim() || 'B')[0].toUpperCase()
   return h('span', attrs,
     !preset && span('bot-letter', letters || initial),
+    photo && h('img',{key:avatar.src,src:avatar.src,alt:'',class:'avatar-photo',
+      onerror:e => { e.currentTarget.hidden = true }}),
     (preset || (marks && state !== 'idle')) && h('span', {
       key:'figure', class:'kbf', 'data-fig':preset, 'data-state':state,
       'data-quiet':quiet, 'data-marks':marks

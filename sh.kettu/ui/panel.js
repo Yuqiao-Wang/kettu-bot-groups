@@ -1,4 +1,4 @@
-import { botAvatar } from './bot-avatar.js'
+import { avatarButton } from './avatars.js'
 import { turnDots } from './turn-dots.js'
 import { h, span, box, button } from './dom.js'
 import { t, computer, title } from './i18n.js'
@@ -37,7 +37,7 @@ function member(ui, drafts, b, current) {
   const state = ui.states.get(b.tag)
   const actionName = label => t(label) + ' @' + b.tag
   return h('section',{key:b.key,class:'member' + (edit ? ' open' : '')},
-    h('div',{title:status,'aria-label':status},botAvatar(b,32,state)),
+    avatarButton(ui,b,state,status),
     box('grow',
       box('rowline',h('b',{class:'clip',title:b.name},b.name),state === 'working' && turnDots,
         unavailable ? span('badge clip',status) : active && span('badge attn clip',status)),
@@ -47,6 +47,7 @@ function member(ui, drafts, b, current) {
       button('more','more',expand,'sm icon',{'aria-label':actionName('more'),'aria-expanded':String(!!edit)})),
     !edit && b.role && box('role',b.role),
     edit && h('div',{class:'edit',key:'edit'},
+      button('memberAvatar',null,e => ui.openDialog('memberAvatar',e.currentTarget,b),'line sm'),
       h('input',{class:'field', maxlength:140, placeholder:t('role'), 'aria-label':t('role'), value:edit.role,
         oninput:e => { edit.role = e.target.value }}),
       box('rowline',span('grow',t('askToggle')),
@@ -73,7 +74,8 @@ function members(ui, draft) {
       button('invite','plus',e => ui.openDialog('inviteMembers',e.currentTarget),'primary sm',{id:'invite'})),
     h('div',{key:'members'},room.people.map(b => member(ui,draft,b,round?.current))),
     box('sep'),
-    h('h4',{},t('settings')),
+    h('h4',{},span('grow',t('settings')),
+      button('groupAvatar',null,e => ui.openDialog('groupAvatar',e.currentTarget),'line sm',{id:'editGroupAvatar'})),
     h('div',{class:'rowline',key:'rename'},
       h('input',{class:'field grow',id:'groupName',maxlength:32,'aria-label':t('groupName'),
         placeholder:t('groupName'),value:draft.title ?? title(room),

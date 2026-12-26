@@ -1,3 +1,4 @@
+import { avatarEditor } from './avatars.js'
 import { botAvatar } from './bot-avatar.js'
 import { t, reason, title } from './i18n.js'
 import { h, span, box, button, icon } from './dom.js'
@@ -123,7 +124,11 @@ export function dialogContent(ui) {
   let body
   let footer = [button('done',null,closeDialog,'primary')]
   const cancel = button('cancel',null,closeDialog)
-  if (type === 'create') {
+  if (type === 'memberAvatar' || type === 'groupAvatar') {
+    const editor = avatarEditor(ui,run)
+    body = editor.body
+    footer = editor.footer
+  } else if (type === 'create') {
     dialog.selected ||= new Map()
     const create = () => run({type:'create',title:dialog.name,
       ...(dialog.selected.size && {keys:[...dialog.selected.keys()]})},'',true)
