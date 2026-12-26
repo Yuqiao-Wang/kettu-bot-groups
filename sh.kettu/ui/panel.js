@@ -92,13 +92,10 @@ function members(ui, draft) {
       },t(mode === 'mention' ? 'only' : mode)))),
     ops.notice('mode'),
     box('sep'),
-    box('rowline wrap', ...['clear','delete'].map(type => {
-      const last = type === 'delete' && ui.data.groups.length === 1
-      return button(type,'trash',e => ui.openDialog(type,e.currentTarget),'danger sm',{
-        id:type,disabled:last || (type === 'clear' && !room.log.length),
-        title:last ? t('last_group') : null
-      })
-    })))
+    box('rowline wrap', ...['clear','delete'].map(type =>
+      button(type,'trash',e => ui.openDialog(type,e.currentTarget),'danger sm',{
+        id:type,disabled:type === 'clear' && !room.log.length
+      }))))
 }
 
 function memory(ui, draft) {

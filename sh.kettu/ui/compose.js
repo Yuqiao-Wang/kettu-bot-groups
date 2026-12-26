@@ -74,8 +74,9 @@ export function composer(ui) {
     if (field !== observed) {
       observer.disconnect()
       observed = field
-      observer.observe(field)
+      if (field) observer.observe(field)
     }
+    if (!field) return
     if (lastRoom !== room().id || lastPlaceholder !== field.placeholder) {
       lastRoom = room().id
       lastPlaceholder = field.placeholder

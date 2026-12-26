@@ -19,7 +19,6 @@ const validKey=s=>typeof s==='string' && /^[a-f0-9]{24}$/i.test(s)
 const messages = {
   invalid_avatar: ['请选择有效头像。','Choose a valid avatar.'],
   confirm_required: ['请先确认操作。','Confirm this action first.'],
-  last_group: ['至少保留一个群聊。','Keep at least one group.'],
   unread: ['{n} 条未读','{n} unread'],
   cut: ['已截断','Truncated'],
   no_session: ['找不到该会话，请在 Bot 工作记录中查看。','Session unavailable. Check the Bot’s work log.'],
@@ -433,9 +432,16 @@ function groupSummary(r) {
     last: m && { tag: m.tag, kind: m.kind, text: m.text, at: m.at }
   }
 }
+// After the last deletion only the page needs an empty model. Never persist
+// it, register it as a group or let it receive group-specific commands.
+function currentRoom() {
+  if (!db.rooms.length) return rec('','')
+  const room = byId(db.selected)
+  requireInput(room,'missing_group')
+  return room
+}
 async function publish(extra = {}, frame) {
-  const r = byId(db.selected)
-  if (!r) throw problem('missing_group')
+  const r = currentRoom()
   const msg = {
     room: viewRoom(r), round: viewRound(r), groups: db.rooms.map(groupSummary),
     bots: available(), shared: db.shared,
@@ -1004,8 +1010,7 @@ async function newRoom(title,keys = []) {
 }
 async function ui({view,message:m,frame}){
   if(view!=='room'||!m)return
-  const r=byId(db.selected)
-  if (!r) throw problem('missing_group')
+  const r=currentRoom()
   if (m.type === 'send') {
     const client = cap(m.client, 80)
     requireInput(client, 'invalid_client')
@@ -1024,6 +1029,7 @@ async function ui({view,message:m,frame}){
     db.selected=m.id;return commit()
   }
   requireInput(m.room===r.id,'switched')
+  requireInput(r.id || ['create','share'].includes(m.type),'missing_group')
   if (m.type === 'focus') {
     const sid = m.id != null ? r.log.find(item => item.kind === 'bot' && item.id === m.id)?.sid :
       r.active && r.active.token === m.token && r.active.job?.sid
@@ -1036,10 +1042,9 @@ async function ui({view,message:m,frame}){
   if (m.type === 'clear' || m.type === 'delete') {
     requireInput(m.confirmed === true, 'confirm_required')
     if (m.type === 'delete') {
-      requireInput(db.rooms.length > 1, 'last_group')
       const previous = db.rooms
       db.rooms = db.rooms.filter(room => room !== r)
-      db.selected = db.rooms[0].id
+      db.selected = db.rooms[0]?.id ?? null
       // Remove the reference first so an interrupted write cannot break startup.
       await persist()
       try {
@@ -1123,7 +1128,7 @@ kettu.on('ui.message', event => {
     try {
       return await ui(event)
     } catch (e) {
-      if (!db || !byId(db.selected)) throw e
+      if (!db || (db.rooms.length && !byId(db.selected))) throw e
       await publish({error:pageError(event.message, e)}, event.frame)
     }
   }).catch(e => kettu.call('ui.postMessage', {error:pageError(event.message, e)}, {frame:event.frame}))
@@ -1333,14 +1338,25 @@ function peopleView(r, inviting, locale) {
 }
 kettu.on('view.data', ({view, params, locale}) => nativeRequest(locale, async () => {
   prefix ||= await uid()
-  if (view === 'groups') return {
-    rows:db.rooms.map(r => groupRow(r, locale)),
-    empty:{title:t(locale, 'no_groups'), description:t(locale, 'create_hint')},
-    actions:[{id:'create',label:t(locale,'create'),open:{view:'new-group'}}]
+  const create = {id:'create',label:t(locale,'create'),open:{view:'new-group'}}
+  if (view === 'groups' || (!db.rooms.length && !params?.group && ['history','room','members','invite'].includes(view))) {
+    return {
+      rows:db.rooms.map(r => groupRow(r, locale)),
+      empty:{title:t(locale, 'no_groups'), description:t(locale, 'create_hint')},
+      actions:[create]
+    }
   }
   if (view === 'new-group') return {
     fields:[{type:'text',key:'title',label:t(locale,'groupName'),maxLength:32,required:true}],
     submit:{id:'create',label:t(locale,'create'),primary:true}
+  }
+  if (!db.rooms.length && !params?.group) {
+    if (view === 'message') return {title:t(locale,'no_groups'),actions:[create]}
+    if (view === 'compose') {
+      const form = composeView(rec('',t(locale,'no_groups')),locale)
+      form.fields[0].description = t(locale,'create_hint')
+      return form
+    }
   }
   const r = byId(params?.group || db.selected)
   requireInput(r, 'missing_group')

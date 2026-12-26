@@ -27,7 +27,7 @@ test('clear requires confirmation, retains members and notes and ignores late wo
 test('delete requires confirmation and removes only the selected group and its storage', async () => {
   const w = world()
   const confirmed = {confirmed:true}
-  assert.equal((await w.ui('delete',confirmed)).error.code,'last_group')
+  assert.equal((await w.ui('delete')).error.code,'confirm_required')
   await w.invite()
   const {room} = await w.ui('create',{title:'Temporary'})
   assert.equal((await w.ui('delete')).error.code,'confirm_required')
@@ -414,3 +414,110 @@ for (const status of ['delivered','failed']) {
     assert.equal(detail.fields[1].value,'#'+(status === 'failed' ? original : final))
   })
 }
+
+test('the sole group can be deleted, stays gone on restart and cannot receive stale requests',async () => {
+  let w = world()
+  await w.invite()
+  await w.ui('memory',{text:'old notes'})
+  await w.ui('avatar',{target:'group',avatar:{kind:'monogram',text:'XY',palette:'cyan'}})
+  await w.send('@ada old')
+  await w.answer('old reply')
+  assert.equal((await w.ui('delete')).error.code,'confirm_required')
+  assert.equal(w.plugin.badges.get('room'),1)
+  const page = await w.ui('delete',{confirmed:true})
+  assert.equal(page.done,'delete')
+  assert.deepEqual(page.groups,[])
+  assert.equal(page.room.id,'')
+  assert.equal(w.plugin.badges.size,0)
+  assert.ok(!w.plugin.storage.has('groups-v3-home'))
+  assert.deepEqual(w.plugin.storage.get('groups-v3').rooms,[])
+  assert.ok(!JSON.stringify(page).includes('old notes'))
+  w = restart(w)
+  await w.wake()
+  assert.deepEqual((await w.ui('open')).groups,[])
+  assert.equal((await w.ui('create',{title:' '})).error.code,'name_required')
+  assert.ok((await w.send('lost')).error)
+  const fresh = await w.ui('create',{title:'New',keys:[w.last().bots[0].key]})
+  assert.ok(fresh.room.id && fresh.room.id !== 'home')
+  assert.equal(fresh.groups.length,1)
+  assert.equal(fresh.room.avatar,null)
+  assert.equal(fresh.room.memory,'')
+  assert.equal(fresh.room.people.length,1)
+  assert.equal((await w.ui('delete',{room:'home',confirmed:true})).error.code,'switched')
+  assert.equal((await restart(w).ui('open')).room.id,fresh.room.id)
+})
+
+test('native empty views offer creation after the last deletion and never revive a group',async () => {
+  const w = world()
+  await w.ui('open')
+  await w.ui('delete',{confirmed:true})
+  for (const locale of ['en','zh-CN']) {
+    for (const name of ['room','history','groups','members','invite']) {
+      const empty = await view(w,name,{},locale)
+      assert.deepEqual(empty.rows,[])
+      assert.equal(empty.actions[0].open.view,'new-group')
+      assert.equal(empty.empty.title,locale === 'en' ? 'No groups yet' : '还没有群聊')
+    }
+    assert.ok((await view(w,'compose',{},locale)).submit.disabled)
+    assert.equal((await view(w,'message',{},locale)).actions[0].open.view,'new-group')
+  }
+  assert.ok((await act(w,'compose','send',{group:'home'},{text:'late'})).error)
+  const {open} = await act(w,'new-group','create',{}, {title:'Phone'})
+  assert.equal((await w.ui('open')).room.id,open.params.group)
+  assert.equal(w.last().groups.length,1)
+})
+
+test('deleting a busy last group discards a late poll and keeps other sharing grants intact',async () => {
+  const w = world()
+  w.state.hosts = [{id:'p',name:'Peer',online:true}]
+  await w.invite()
+  await w.ui('share',{host:'p',id:'a',on:true})
+  await w.send('@ada work')
+  await w.send('@ben next','next')
+  const held = Promise.withResolvers(), started = Promise.withResolvers()
+  w.state.read = async ({requestId:id}) => {
+    started.resolve()
+    await held.promise
+    return {data:{request:{id,botId:'a',status:'delivered'},reply:'late answer'}}
+  }
+  const poll = w.wake()
+  await started.promise
+  try {
+    const empty = await w.ui('delete',{confirmed:true})
+    assert.deepEqual(empty.groups,[])
+    assert.deepEqual(empty.shared,[{host:'p',id:'a'}])
+    await w.ui('create',{title:'New'})
+  } finally {
+    held.resolve()
+    await poll
+  }
+  await w.wake()
+  assert.equal(w.state.handoffs.length,1)
+  assert.deepEqual(w.room().log,[])
+  assert.equal(w.plugin.storage.has('groups-v3-home'),false)
+})
+
+test('a stale deletion cannot remove another group with the same name',async () => {
+  const w = world()
+  await w.ui('rename',{title:'Name'})
+  const other = (await w.ui('create',{title:'Name'})).room
+  assert.equal((await w.ui('delete',{room:'home',confirmed:true})).error.code,'switched')
+  assert.equal(w.last().room.id,other.id)
+  assert.equal(w.last().groups.length,2)
+})
+
+test('a storage deletion failure restores the last group and allows retry',async ctx => {
+  const w = world()
+  await w.invite()
+  await w.ui('memory',{text:'keep'})
+  const remove = ctx.mock.method(w.plugin.storage,'delete',() => { throw Error('busy') })
+  const failed = await w.ui('delete',{confirmed:true})
+  assert.equal(failed.error.code,'storage_write')
+  assert.equal(failed.room.id,'home')
+  remove.mock.restore()
+  const next = restart(w)
+  const {room} = await next.ui('open')
+  assert.equal(room.memory,'keep')
+  assert.equal(room.people.length,2)
+  assert.deepEqual((await next.ui('delete',{confirmed:true})).groups,[])
+})

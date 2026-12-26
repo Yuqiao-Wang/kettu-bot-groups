@@ -51,6 +51,11 @@ function receive(msg) {
   if (msg.room || msg.error) clearTimeout(connectionTimer)
   if (msg.room) {
     avatars.update(msg)
+    if (!msg.groups.length) {
+      ui.info = ui.more = ui.rail = false
+      ui.tab = 'people'
+      messages = cachedTranscript(ui)
+    } else if (ui.data && !ui.data.groups.length) ui.info = wide.matches
     ui.data = msg
     if (ui.error?.code === 'no_response' || !app.querySelector('#chat')) ui.error = null
   }
@@ -91,7 +96,7 @@ function closeDialog() {
   ui.dialog = null
   draw()
   if (dialogOpener?.isConnected && dialogOpener.getClientRects().length) dialogOpener.focus()
-  else byId('more')?.focus()
+  else (byId('more') || byId('new'))?.focus()
 }
 modal.oncancel = e => {
   e.preventDefault()
@@ -186,7 +191,8 @@ function header(room) {
       button('refresh','reload',() => {
         ui.more = false
         ops.run('refresh',[{type:'open'}])
-      },'',ops.attrs('refresh'))))
+      },'',ops.attrs('refresh')),
+      button('delete','trash',e => openDialog('delete',e.currentTarget),'danger',{id:'deleteCurrent'})))
 }
 
 function alertBox(error, warning = false) {
@@ -197,6 +203,16 @@ function alertBox(error, warning = false) {
       : button('dismiss','x',() => { ui.error = null; draw() },'sm icon'))
 }
 
+function noGroups(warning) {
+  return h('section',{id:'chat',class:'chat no-groups'},
+    h('header',{class:'top'},h('h1',{class:'grow'},t('title')),
+      button('sharing','share',e => openDialog('sharing',e.currentTarget),'',{id:'sharing'})),
+    alertBox(warning,true),alertBox(ui.error),ops.notice('refresh'),
+    h('div',{id:'noGroups',class:'state-box'},
+      box('mark',icon('group',24)),h('h3',{},t('no_groups')),h('p',{},t('create_hint')),
+      button('create','plus',e => openDialog('create',e.currentTarget),'primary',{id:'new'})))
+}
+
 function draw() {
   if (document.title !== t('title')) document.title = t('title')
   if (!ui.data) return render(app, connection())
@@ -205,7 +221,7 @@ function draw() {
   const overlay = ui.rail || (ui.info && !wide.matches)
   const layout = ui.info ? 'open' : 'closed'
   if (app.dataset.info !== layout) app.dataset.info = layout
-  render(app, [
+  render(app, !ui.data.groups.length ? [noGroups(warning)] : [
     rail(),
     h('section',{id:'chat',class:'chat',inert:overlay},
       header(room), alertBox(warning,true), alertBox(ui.error), ops.notice('refresh'),

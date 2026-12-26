@@ -576,3 +576,16 @@ test('photo editor shows the stored thumbnail and rejects an unsupported or over
   }
   assert.deepEqual(sent,[])
 })
+
+test('delete is enabled for one group, names it, and waits for confirmation',ctx => {
+  const {panel,ui,dialog,sent} = page(ctx)
+  const control = id(panel(),'delete')
+  assert.ok(!control.attrs.disabled)
+  click(control)
+  assert.equal(ui.openDialog.mock.calls[0].arguments[0],'delete')
+  assert.deepEqual(sent,[])
+  ui.dialog = {type:'delete',room:'home'}
+  assert.match(text(dialog()),/Alpha/)
+  click(button(dialog(),t('cancel')))
+  assert.deepEqual(sent,[])
+})

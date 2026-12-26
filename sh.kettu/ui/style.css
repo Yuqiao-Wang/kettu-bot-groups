@@ -917,7 +917,7 @@ button.bot-avatar:hover { outline: 2px solid var(--focus); outline-offset: 1px; 
 .animal-picker button { padding-block: .4rem; }
 .animal-picker button:hover,.color-picker button:hover { background: var(--bg-hover); }
 .animal-picker [aria-pressed=true] { background: var(--primary-from); outline: 1px solid var(--focus); }
-.color-picker .bot-avatar.swatch {
+:root .color-picker .bot-avatar.swatch {
   --tile: 1.35rem;
   background: var(--c);
   border-radius: 50%;
@@ -929,3 +929,5 @@ button.bot-avatar:hover { outline: 2px solid var(--focus); outline-offset: 1px; 
   .avatar-modes { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .color-picker { gap: .15rem; }
 }
+
+.no-groups { grid-column: 1 / -1; }
