@@ -178,3 +178,32 @@ test('tool diagnostics are readable in Chinese and English', async () => {
     await assert.rejects(request(),error => /\p{Script=Han}/u.test(error.message) && /[a-z]{4,}/i.test(error.message))
   }
 })
+
+test('cross-host help sends only the exact public fields of each operation',async () => {
+  const {A,B,join} = pair()
+  const rex = await join()
+  await A.invite(1)
+  await A.ui('authorize',{key:rex.key,on:true})
+  const help = fields => B.help({...fields,host:'A'},'rex-chat')
+  const wire = () => B.plugin.remoteSent.at(-1).payload
+  const expected = p => ({op:'help',key:wire().key,id:'r',p})
+  const text = 'x'.repeat(900)
+  const {ticket} = await help({...post,to:'  @ADA ',text:' '+text+'private',ticket:'unrelated'})
+  assert.deepEqual(wire(),expected({op:'post',group:'home',to:'ada',text}))
+  assert.equal(A.room().log.at(-1).text,'@ada '+text)
+  await help({...read(ticket),to:'unused',text:'unrelated private context'})
+  assert.deepEqual(wire(),expected({op:'read',group:'home',ticket}))
+  await help({op:'list',ticket,to:'unused',text:'unrelated'})
+  assert.deepEqual(wire(),expected({op:'list'}))
+})
+
+test('invalid ticket, group or recipient is rejected before cross-host delivery',async () => {
+  const {B,join} = pair()
+  await join()
+  const count = B.plugin.remoteSent.length
+  for (const fields of [read('bad'),{...post,to:'a'.repeat(50)},{...post,to:'@ada text'},
+    {...post,group:'x'.repeat(1000)},{...post,text:'  '},{...post,group:undefined}]) {
+    await assert.rejects(B.help({...fields,host:'A'},'rex-chat'))
+    assert.equal(B.plugin.remoteSent.length,count)
+  }
+})

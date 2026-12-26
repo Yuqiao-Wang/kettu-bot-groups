@@ -1377,7 +1377,25 @@ async function callerBot(session){
   check(matches.length===1,'无法确认当前会话的 Bot 身份。群聊工作任务请在发言末行直接 @ 成员。 Bot identity unknown. In a task, mention a member on the last line.')
   return matches[0].id
 }
-async function serveHelp(host,id,p){
+// Build the public request before it crosses a computer boundary. Apply the same
+// checks to incoming requests from older versions.
+function helpFields(input) {
+  const {op,group,ticket} = input
+  check(['list','post','read'].includes(op),'不支持该求助操作。 Unsupported operation.')
+  if (op === 'list') return {op}
+  check(group === 'home' || validKey(group),'请提供列表中的群编号。 Use a group ID from list.')
+  if (op === 'read') {
+    check(validKey(ticket),'找不到有效票号。 Provide a valid ticket.')
+    return {op,group,ticket}
+  }
+  const to = typeof input.to === 'string' ? input.to.trim().replace(/^[@＠]/,'').toLowerCase() : ''
+  const text = cap(input.text,900).trimEnd()
+  check(/^[a-z0-9][a-z0-9_-]{0,34}$/.test(to) && text,
+    '请选择群内另一位成员并填写公开问题。 Choose another member and enter a public question.')
+  return {op,group,to,text}
+}
+async function serveHelp(host,id,input){
+  const p = helpFields(input)
   const key=idOf(host,id)
   const groups=db.rooms.filter(r=>r.people.some(b=>b.key===key&&b.canAsk))
   if(p.op==='list')return groups.map(g=>({group:g.id,name:g.title,people:peopleInfo(g),notes:clip(g.memory,800)}))
@@ -1385,14 +1403,13 @@ async function serveHelp(host,id,p){
   check(g,'当前成员没有该群的主动求助权限。 This member cannot ask this group for help.')
   const b=g.people.find(x=>x.key===key)
   if(p.op==='read'){
-    const first=g.log.find(m=>m.ticket===p.ticket&&m.author===key&&validKey(p.ticket))
+    const first=g.log.find(m=>m.ticket===p.ticket&&m.author===key)
     check(first,'找不到该成员的求助记录。 No request found for this member.')
     const active=g.active?.ticket===p.ticket||g.pending.some(q=>q.ticket===p.ticket)
     return {status:active?'pending':'closed',replies:g.log.filter(m=>m.thread===p.ticket).map(m=>[m.tag,m.text]).slice(-6)}
   }
-  check(p.op==='post','求助操作不支持。 Unsupported operation.')
-  const to=cap(p.to,45).replace(/^@/,'').toLowerCase(),text=cap(p.text,900)
-  check(member(g,to)&&to!==b.tag&&text,'请选择群内另一位成员并填写公开问题。 Choose another member and enter a public question.')
+  const {to,text} = p
+  check(member(g,to)&&to!==b.tag,'请选择群内另一位成员并填写公开问题。 Choose another member and enter a public question.')
   const last=g.log.filter(m=>m.author===key&&m.ticket&&now()-m.at<600000)
   const prev=last.find(m=>m.text==='@'+to+' '+text)
   if(prev)return {ticket:prev.ticket,status:'already_posted'}
@@ -1434,7 +1451,7 @@ exports.group_help=async (input,{session})=>{
     return JSON.stringify(rows)
   }
   const host=input.host
-  const p={op:input.op,group:input.group,to:input.to,text:input.text,ticket:input.ticket}
+  const p=helpFields(input)
   if(host===SELF)return JSON.stringify(await enqueue(()=>serveHelp(SELF,id,p)))
   check(targets.includes(host),'该 Bot 未向目标电脑开放共享。 This Bot is not shared with that computer.')
   return JSON.stringify(await queryHost(host,id,p))
