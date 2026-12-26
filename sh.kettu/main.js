@@ -16,6 +16,10 @@ const available=()=>roster.concat(peers.flatMap(p=>p.bots))
 const validKey=s=>typeof s==='string' && /^[a-f0-9]{24}$/i.test(s)
 // Each entry pairs Chinese and English. Only values supplied by the caller are interpolated.
 const messages = {
+  no_groups: ['还没有群聊', 'No groups yet'],
+  create_hint: ['新建一个群，把 Bot 拉进来', 'Create a group and invite Bots.'],
+  read: ['进入', 'Open'],
+  last_line: ['{who}：{text}', '{who}: {text}'],
   default_group: ['我的群聊', 'My group'],
   members: ['{n} 位成员', '{n} members'],
   one_member: ['1 位成员', '1 member'],
@@ -791,11 +795,29 @@ function historyView(r, locale) {
     ]
   }
 }
+function groupRow(r, locale) {
+  const round = viewRound(r)
+  const last = lastMessage(r)
+  let subtitle = t(locale, 'no_messages')
+  if (round) subtitle = statusTitle(round, locale) + '…'
+  else if (!r.people.length) subtitle = t(locale, 'no_people')
+  else if (last) {
+    const who = last.kind === 'owner' ? t(locale, 'me') : last.who || last.tag
+    subtitle = t(locale, 'last_line', {who, text:preview(last.text)})
+  }
+  const row = {
+    id:r.id, title:groupTitle(r, locale), subtitle:cap(subtitle, 300),
+    actions:[{id:'read', label:t(locale, 'read'), open:openView('history', r.id)}]
+  }
+  if (round) row.badges = [statusBadge(round, locale)]
+  if (last) row.end = shortTime(last.at, locale)
+  return row
+}
 kettu.on('view.data',({view,params,locale}={})=>nativeRequest(locale, async()=>{
   const g=byId(params?.group||db.selected)
   if(view==='groups')return {
-    rows:db.rooms.map(x=>({id:x.id,title:x.title,subtitle:x.people.length+' 位成员 · '+(x.note||'查看群聊'),
-      actions:[{id:'read',label:'进入',open:openView('history',x.id)}]}))
+    rows:db.rooms.map(r => groupRow(r, locale)),
+    empty:{title:t(locale, 'no_groups'), description:t(locale, 'create_hint')}
   }
   requireInput(g, 'missing_group')
   if(view==='compose')return {

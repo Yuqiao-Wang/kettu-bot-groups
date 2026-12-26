@@ -437,3 +437,60 @@ test('dictionary entries have matching placeholders and every error has bilingua
     }
   }
 })
+
+for (const locale of ['zh-TW','en']) {
+  const zh = locale === 'zh-TW'
+  test('groups lists previews, status, dates and navigation in ' + locale, async () => {
+    const w = world()
+    const groups = () => view(w, 'groups', locale)
+    assert.equal((await groups()).rows[0].subtitle, zh ? '还没有成员' : 'No members yet')
+    await w.invite()
+    assert.equal((await groups()).rows[0].subtitle, zh ? '还没有消息' : 'No messages yet')
+    await w.ui('rename', {title:'Engineering'})
+    await w.send('@ada hi')
+    const live = (await groups()).rows[0]
+    assert.equal(live.title, 'Engineering')
+    assert.equal(live.subtitle, zh ? 'ada 正在回复…' : 'ada is replying…')
+    assert.equal(live.badges[0].tone, 'info')
+    assert.equal(live.end, '09:05')
+    assert.deepEqual(live.actions[0].open, {view:'history', params:{group:'home'}})
+    assert.equal(live.actions[0].label, zh ? '进入' : 'Open')
+    w.state.status = 'waiting_user'
+    await w.wake()
+    assert.equal((await groups()).rows[0].badges[0].text, zh ? '等你确认' : 'Needs you')
+    await w.ui('stop', {token:w.last().round.token})
+    const stopped = (await groups()).rows[0]
+    assert.equal(stopped.subtitle, zh ? '我：@ada hi' : 'Me: @ada hi')
+    assert.equal(stopped.badges, undefined)
+    await w.send('@ben hi','second')
+    w.state.status = 'delivered'
+    w.state.reply = '**Ready** ' + 'z'.repeat(500)
+    await w.wake()
+    await w.ui('create', {title:'Second'})
+    const list = await groups()
+    checkList(list)
+    assert.equal(list.rows.length, 2)
+    assert.equal(list.rows[1].subtitle.length, 300)
+    assert.ok(list.rows[1].subtitle.startsWith(zh ? 'Ben：Ready ' : 'Ben: Ready '))
+    assert.equal(list.actions, undefined)
+    const empty = world({storage:{'groups-v3':{rooms:[], shared:[], jobs:[]}}})
+    const none = await view(empty, 'groups', locale)
+    assert.deepEqual(none.rows, [])
+    assert.equal(none.empty.title, zh ? '还没有群聊' : 'No groups yet')
+    assert.match(none.empty.description, /Bot/)
+  })
+}
+
+test('changes refresh all open native views, never from a data request', async () => {
+  const w = world()
+  await w.invite()
+  w.plugin.refreshes.length = 0
+  await w.send('@ada hi')
+  assert.ok(w.plugin.refreshes.some(request => !request.view && !request.params))
+  w.plugin.refreshes.length = 0
+  for (const id of ['groups','history','compose']) await view(w, id, 'en')
+  assert.deepEqual(w.plugin.refreshes, [])
+  w.state.status = 'waiting_user'
+  await w.wake()
+  assert.ok(w.plugin.refreshes.some(request => !request.view && !request.params))
+})
