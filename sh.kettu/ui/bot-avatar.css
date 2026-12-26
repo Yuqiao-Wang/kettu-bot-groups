@@ -67,8 +67,8 @@
   vertical-align: middle;
 }
 [data-turn-dots] > span {
-  width: 75%;
-  height: 75%;
+  width: 70%;
+  height: 70%;
   border-radius: 50%;
   background: currentColor;
   opacity: .22;
@@ -298,7 +298,7 @@
   padding: 2.5%;
   border-radius: 32%;
   background: var(--bot-figure-ink);
-  outline: 1px var(--bg-app);
+  outline: 1px solid var(--bg-app);
 }
 .kbf-mark--run [data-turn-dots] {
   width: 100%;
