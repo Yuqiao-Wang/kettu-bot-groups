@@ -1,3 +1,4 @@
+import { world } from '../testing/world.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { operations } from '../sh.kettu/ui/actions.js'
@@ -478,4 +479,20 @@ test('old replies never borrow a new member’s avatar, source or mention action
     assert.doesNotMatch(text(row),/Wrong desk/)
   }
   assert.equal(all(tree,'aria-label','重新点名').length,0)
+})
+
+test('clicking the member named all inserts a direct mention, never a broadcast',async ctx => {
+  const w = world()
+  w.state.bots[0].handle = 'all'
+  const data = await w.invite()
+  const {ui,panel} = page(ctx)
+  ui.data = data
+  const bot = data.room.people[0]
+  click(button(panel(),'点名回复 @'+bot.tag))
+  const [tag] = ui.mention.mock.calls[0].arguments
+  const {round} = await w.send('@'+tag+' question')
+  assert.deepEqual(round.route,{mode:'mention',tags:[bot.tag]})
+  await w.answer('done')
+  assert.equal(w.last().round,null)
+  assert.deepEqual(w.state.handoffs.map(h=>h.bot),['a'])
 })

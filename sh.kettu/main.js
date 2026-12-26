@@ -170,6 +170,7 @@ function enqueue(fn) {
             const room = await kettu.call('storage.get', STORE+'-'+id)
             if (!room || !Array.isArray(room.people) || !Array.isArray(room.log) ||
                 !Array.isArray(room.pending)) throw problem('storage_read')
+            reserveBroadcast(room)
             rooms.push(room)
           }
           db = {...index, rooms}
@@ -901,13 +902,40 @@ async function discover(search) {
     }))
   }
 }
+function freeTag(r,handle) {
+  let tag = handle, n = 1
+  while (tag === 'all' || member(r,tag)) tag = handle + '_' + (++n)
+  return tag
+}
+// Migrate destinations, including suspended help chains, without editing anyone's text.
+function reserveBroadcast(r) {
+  const bot = member(r,'all')
+  if (!bot) return
+  bot.tag = freeTag(r,'all')
+  const rename = tag => tag === 'all' ? bot.tag : tag
+  for (const q of r.pending) {
+    q.tags = q.tags.map(rename)
+    if (q.from) q.from = rename(q.from)
+  }
+  const a = r.active
+  if (!a) return
+  if (!a.route?.mode) a.route = oldRoute(a)
+  a.route.tags = a.route.tags.map(rename)
+  a.ownerTag = rename(a.ownerTag)
+  if (a.done) a.done = a.done.map(rename)
+  if (a.failed) a.failed = a.failed.map(rename)
+  for (const job of [a.job,...a.queue]) {
+    if (!job) continue
+    for (const field of ['tag','from','answerBy']) if (job[field]) job[field] = rename(job[field])
+    if (job.chain) job.chain = job.chain.map(rename)
+  }
+}
 function inviteMember(r,key,role) {
   const b=available().find(x=>x.key===key)
   requireInput(b,'refresh_members')
   requireInput(!r.people.some(x=>x.key===b.key),'already_joined')
   requireInput(r.people.length<32,'member_limit')
-  let tag=b.handle,n=1
-  while(member(r,tag))tag=b.handle+'_'+(++n)
+  const tag = freeTag(r,b.handle)
   r.people.push({...b,tag,role:cap(role,140)||b.role})
   system(r, 'joined', {tag, host:b.host, label:b.label})
 }

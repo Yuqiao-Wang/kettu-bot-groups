@@ -215,3 +215,48 @@ test('a paged data part restores the full Bot list', async () => {
   assert.deepEqual(page.bots.map(b => b.id), ['a','b','c'])
   assert.equal(page.bots[1].role, 'x'.repeat(140))
 })
+
+test('all is reserved for broadcast even when a member has that handle',async () => {
+  const w = world()
+  w.state.bots[0].handle = 'ALL'
+  const {room} = await w.invite()
+  const tag = room.people[0].tag
+  const direct = await w.send('@'+tag+' hello')
+  assert.deepEqual(direct.round.route,{mode:'mention',tags:[tag]})
+  await w.answer('ok')
+  assert.deepEqual(w.state.handoffs.map(h=>h.bot),['a'])
+  for (const command of ['@all','@所有人']) {
+    assert.deepEqual((await w.send(command,command)).round.route,{mode:'all',tags:[tag,'ben']})
+    await w.answer('first')
+    await w.wake()
+    await w.answer('second')
+  }
+  assert.deepEqual(w.state.handoffs.map(h=>h.bot),['a','a','b','a','b'])
+})
+
+test('an old all member gets a free tag, preserving active and queued destinations',async () => {
+  const w = world()
+  await w.invite(3)
+  await w.send('@ada @ben start')
+  await w.send('@ada later','next')
+  const room = w.room()
+  Object.assign(room.people[0],{tag:'all',handle:'all'})
+  room.people[2].tag = 'all_2'
+  room.active.job.tag = 'all'
+  room.active.route.tags[0] = 'all'
+  room.pending[0].tags = ['all']
+  room.pending.push({seq:room.seq,text:'help',tags:['ben'],from:'all'})
+  const next = restart(w)
+  const opened = await next.ui('open')
+  assert.deepEqual(opened.room.people.map(b=>b.tag),['all_3','ben','all_2'])
+  assert.equal(opened.round.current.tag,'all_3')
+  assert.deepEqual(opened.round.route.tags,['all_3','ben'])
+  await next.answer('ok')
+  assert.equal(next.room().pending[1].from,'all_3')
+  await next.wake()
+  await next.answer('ok')
+  await next.wake()
+  assert.deepEqual(next.last().round.route,{mode:'mention',tags:['all_3']})
+  assert.deepEqual(next.state.handoffs.map(h=>h.bot),['b','a'])
+  assert.equal((await restart(next).ui('open')).room.people[0].tag,'all_3')
+})
