@@ -212,6 +212,14 @@ export function markdown(text, tags = new Set()) {
   return blocks
 }
 
+// The rail lists this computer's groups first, then those of every paired computer.
+// Without a paired computer it has no headings at all.
+export function machineSections(groups, machines = []) {
+  if (!machines.length) return null
+  return [{id:'local', groups:groups.filter(g => !g.host)},
+    ...machines.map(m => ({...m, groups:groups.filter(g => g.host === m.id)}))]
+}
+
 export function turnStates(round) {
   const states = new Map()
   if (!round) return states

@@ -931,3 +931,11 @@ button.bot-avatar:hover { outline: 2px solid var(--focus); outline-offset: 1px; 
 }
 
 .no-groups { grid-column: 1 / -1; }
+
+/* Groups by computer */
+.groups section + section { margin-top: .6rem; }
+.groups .hosthead { margin: 0; padding: .45rem .6rem .25rem; flex-wrap: nowrap; }
+.groups .hosthead .note { flex: none; font-weight: 400; }
+.groups section > .note { padding: .15rem .6rem .45rem; }
+.pick.guest { align-items: flex-start; }
+.pick.guest small { white-space: normal; }

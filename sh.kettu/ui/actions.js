@@ -2,7 +2,7 @@ import { reason, t } from './i18n.js'
 import { h } from './dom.js'
 
 // Only one settings operation can be acknowledged at a time. Sends have client IDs
-// and are tracked independently. A member edit may need two ordered operations.
+// and are tracked independently. Several operations given together go one after the other.
 export function operations(ui) {
   let job
   const feedback = new Map()

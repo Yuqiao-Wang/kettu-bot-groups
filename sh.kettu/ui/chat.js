@@ -55,8 +55,10 @@ export function prose(tokens) {
 
 function system(ui, m, person, key) {
   const failed = m.e === 'unfinished'
-  const glyph = failed || m.e === 'no_match' ? 'alert' : m.e === 'picked' ? 'route' : 'group'
-  return h('div', {key, class:failed ? 'event bad' : 'event'}, icon(glyph,14),
+  // Nobody received the message, so this one must stand out as well.
+  const undelivered = m.e === 'lead_unavailable'
+  const glyph = failed || undelivered || m.e === 'no_match' ? 'alert' : m.e === 'picked' ? 'route' : 'group'
+  return h('div', {key, class:failed || undelivered ? 'event bad' : 'event'}, icon(glyph,14),
     span('', eventText(m)), failed && person &&
       button('again','at',() => ui.mention(person.tag),'sm line'))
 }
@@ -95,12 +97,13 @@ function reply(ui, m, person, tags, key, state) {
 
 function empty(ui, room) {
   const none = !room.people.length
+  const lead = room.people.find(b => b.key === room.lead)
   const hint = room.replyMode === 'mention' ? 'mentionPrompt' :
     room.replyMode === 'all' ? 'allPrompt' : 'firstMessageHint'
   return h('div', {class:'state-box',id:'empty'},
     box('mark', icon(none ? 'users' : 'group',24)),
     h('h3', {}, t(none ? 'firstMember' : 'firstMessage')),
-    h('p', {}, t(none ? 'firstMemberHint' : hint)),
+    h('p', {}, lead ? t('leadPrompt',{tag:lead.tag}) : t(none ? 'firstMemberHint' : hint)),
     none ? button('inviteMembers','plus',e => ui.openDialog('inviteMembers',e.currentTarget),'primary')
       : box('ideas',room.people.map(b => h('button',{key:b.key,onclick:() => ui.mention(b.tag)},
         botAvatar(b,24), '@' + b.tag))),
@@ -113,7 +116,7 @@ export function cachedTranscript(ui) {
   return () => {
     const {room} = ui.data
     const local = ui.outbox.forRoom(room.id).map(({client,error,accepted}) => [client,error,accepted])
-    const signature = JSON.stringify([room.id, room.seq, room.replyMode, room.log, room.people, room.pending, local, [...ui.states]])
+    const signature = JSON.stringify([room.id, room.away, room.seq, room.replyMode, room.lead, room.log, room.people, room.pending, local, [...ui.states]])
     if (logSignature !== signature) {
       logTree = transcript(ui, room => empty(ui, room))
       logSignature = signature
@@ -126,8 +129,24 @@ function bottom(log) {
   return log.scrollHeight - log.clientHeight - log.scrollTop < 35
 }
 
+// A group of another computer that has not arrived, and why.
+const awayText = {
+  offline:['awayOffline','awayOfflineHint'], silent:['awaySilent','far_silent'],
+  denied:['awayDenied','far_denied'], unpaired:['awayUnpaired','awayPick']
+}
+function away(ui, room) {
+  const [heading, hint] = awayText[room.away] || ['farLoading']
+  const name = room.hostName
+  return h('div',{class:'state-box',id:'away'},
+    box(hint ? 'mark bad' : 'mark',icon(hint ? 'alert' : 'monitor',24)),
+    h('h3',{},t(heading,{name})),hint && h('p',{},t(hint,{name})),
+    hint && room.away !== 'unpaired' &&
+      button('retry','reload',() => ui.ops.run('refresh',[{type:'open'}]),'primary',{id:'retryAway',...ui.ops.attrs('refresh')}))
+}
+
 export function transcript(ui, empty) {
   const {room} = ui.data
+  if (room.away) return away(ui,room)
   const messages = room.log.concat(ui.outbox.forRoom(room.id))
   if (!messages.length || messages.every(m => m.e === 'joined')) return empty(room)
   const people = new Map(room.people.map(b => [b.key,b]))

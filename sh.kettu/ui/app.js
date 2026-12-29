@@ -4,8 +4,8 @@ import { watchRoster } from './roster-sync.js'
 import { applyAvatarPalette } from './avatar-palette.js'
 import { turnDots } from './turn-dots.js'
 import { avatarStates, observeMotion } from './avatar-state.js'
-import { language, t, title, reason } from './i18n.js'
-import { clock, day } from './text.js'
+import { language, t, title, reason, computer } from './i18n.js'
+import { clock, day, machineSections } from './text.js'
 import { byId, h, span, box, icon, avatar, button, render } from './dom.js'
 import { outbox, cachedTranscript, rememberScroll } from './chat.js'
 import { composer } from './compose.js'
@@ -51,11 +51,12 @@ function receive(msg) {
   if (msg.room || msg.error) clearTimeout(connectionTimer)
   if (msg.room) {
     avatars.update(msg)
-    if (!msg.groups.length) {
-      ui.info = ui.more = ui.rail = false
+    if (!msg.room.id) {
+      ui.info = ui.more = false
+      if (!msg.groups.length && !msg.machines?.length) ui.rail = false
       ui.tab = 'people'
       messages = cachedTranscript(ui)
-    } else if (ui.data && !ui.data.groups.length) ui.info = wide.matches
+    } else if (ui.data && !ui.data.room.id) ui.info = wide.matches
     ui.data = msg
     if (ui.error?.code === 'no_response' || !app.querySelector('#chat')) ui.error = null
   }
@@ -148,45 +149,67 @@ function groupRow(g) {
     g.live && !g.needs && !waiting && turnDots)
 }
 
+// One paired computer in the rail, or this one, with the groups that live on it.
+function machine(section) {
+  const local = section.id === 'local'
+  const {state} = section
+  const note = local || state === 'ok' ? null : state === 'offline' ? t('offline') :
+    t(state === 'silent' ? 'farSilent' : state === 'denied' ? 'farDenied' : 'farAsking')
+  const why = state === 'silent' ? 'far_silent' : state === 'denied' ? 'far_denied' : null
+  return h('section',{key:'machine-' + section.id},
+    h('div',{class:'hosthead',title:why && t(why,{name:section.name})},
+      icon('monitor',14),span('grow clip',local ? t('local') : section.name),
+      !local && span(section.online ? 'dot ok' : 'dot'),note && span('note',note)),
+    section.groups.map(groupRow),
+    !section.groups.length && (local || state === 'ok') && box('note',t('no_groups')))
+}
+
 function rail() {
   const n = ui.data.hosts.filter(host => host.online).length
+  const sections = machineSections(ui.data.groups,ui.data.machines)
   return h('aside', {id:'rail', inert:ui.info && !wide.matches, class:'rail' + (ui.rail ? ' show' : '')},
     box('top', h('h2', {class:'grow'}, t('groups')),
       button('create','plus',e => openDialog('create',e.currentTarget),'icon',{id:'new'})),
-    h('nav', {id:'groups',class:'groups'}, ui.data.groups.map(groupRow)),
+    h('nav', {id:'groups',class:'groups'}, sections ? sections.map(machine) : ui.data.groups.map(groupRow)),
     ops.notice('pick'),
     box('rail-foot', h('button', {class:'btn', id:'sharing', onclick:e => openDialog('sharing',e.currentTarget)},
       icon('share'), span('clip',t('sharing')), h('small', {}, t(n === 1 ? 'computer' : 'computers',{n})))))
 }
 
-function summary(people) {
+// In a group of another computer, the members of that computer are the ones at home.
+function summary(people, home = 'local') {
   if (!people.length) return t('no_people')
   const text = t(people.length === 1 ? 'one_member' : 'members', {n:people.length})
-  const remote = people.filter(b => b.host !== 'local')
+  const remote = people.filter(b => b.host !== home)
   if (!remote.length) return text
   const same = remote.every(b => b.host === remote[0].host)
-  return text + ' · ' + t(same ? 'remoteCount' : 'otherHosts', {n:remote.length,label:remote[0].label})
+  return text + ' · ' + t(same ? 'remoteCount' : 'otherHosts', {n:remote.length,label:computer(remote[0])})
+}
+function railButton() {
+  return button('groups','menu',e => {
+    sideOpener = e.currentTarget
+    ui.rail = true
+    ui.info = false
+    draw()
+    byId('new').focus()
+  },'icon only-narrow',{id:'switch'})
 }
 function header(room) {
   const tab = (key, glyph) => button(key,glyph,e => {
     if (ui.info && ui.tab === key) closeSide()
     else showInfo(key, e.currentTarget)
   }, '', {id:key, 'aria-pressed':String(ui.info && ui.tab === key)})
+  // A group of another computer names that computer. Until it has arrived there is nothing to manage.
+  const where = [room.host && room.hostName, !room.away && summary(room.people,room.host)].filter(Boolean).join(' · ')
   return h('header', {class:'top',key:'header'},
-    button('groups','menu',e => {
-      sideOpener = e.currentTarget
-      ui.rail = true
-      ui.info = false
-      draw()
-      byId('new').focus()
-    },'icon only-narrow',{id:'switch'}),
+    railButton(),
     avatarButton(ui),
     box('grow', h('h1',{class:'clip',title:title(room)},title(room)),
-      h('small',{class:'clip'},summary(room.people))),
-    tab('people','users'), tab('memory','note'),
-    button('more','more',() => { ui.more = !ui.more; draw() },'icon',
+      h('small',{class:'clip',title:where},where)),
+    !room.away && tab('people','users'), !room.away && tab('memory','note'),
+    !room.away && button('more','more',() => { ui.more = !ui.more; draw() },'icon',
       {id:'more','aria-expanded':String(ui.more)}),
-    ui.more && h('div',{class:'menu options',id:'options'},
+    !room.away && ui.more && h('div',{class:'menu options',id:'options'},
       button('sharing','share',() => openDialog('sharing',byId('more'))),
       button('refresh','reload',() => {
         ui.more = false
@@ -203,14 +226,16 @@ function alertBox(error, warning = false) {
       : button('dismiss','x',() => { ui.error = null; draw() },'sm icon'))
 }
 
-function noGroups(warning) {
-  return h('section',{id:'chat',class:'chat no-groups'},
-    h('header',{class:'top'},h('h1',{class:'grow'},t('title')),
-      button('sharing','share',e => openDialog('sharing',e.currentTarget),'',{id:'sharing'})),
+// Beside the rail when paired computers are listed there, else the whole page.
+function noGroups(warning, beside) {
+  return h('section',{id:'chat',class:beside ? 'chat' : 'chat no-groups',inert:beside && ui.rail},
+    h('header',{class:'top'},beside && railButton(),h('h1',{class:'grow'},t('title')),
+      !beside && button('sharing','share',e => openDialog('sharing',e.currentTarget),'',{id:'sharing'})),
     alertBox(warning,true),alertBox(ui.error),ops.notice('refresh'),
     h('div',{id:'noGroups',class:'state-box'},
       box('mark',icon('group',24)),h('h3',{},t('no_groups')),h('p',{},t('create_hint')),
-      button('create','plus',e => openDialog('create',e.currentTarget),'primary',{id:'new'})))
+      // Beside the rail, the button at its top already carries the id.
+      button('create','plus',e => openDialog('create',e.currentTarget),'primary',{id:beside ? 'newHere' : 'new'})))
 }
 
 function draw() {
@@ -218,15 +243,17 @@ function draw() {
   if (!ui.data) return render(app, connection())
   const {room, warning} = ui.data
   const restore = rememberScroll()
+  const blank = !room.id
+  const alone = blank && !ui.data.groups.length && !ui.data.machines?.length
   const overlay = ui.rail || (ui.info && !wide.matches)
   const layout = ui.info ? 'open' : 'closed'
   if (app.dataset.info !== layout) app.dataset.info = layout
-  render(app, !ui.data.groups.length ? [noGroups(warning)] : [
+  render(app, alone ? [noGroups(warning)] : [
     rail(),
-    h('section',{id:'chat',class:'chat',inert:overlay},
+    blank ? noGroups(warning,true) : h('section',{id:'chat',class:'chat',inert:overlay},
       header(room), alertBox(warning,true), alertBox(ui.error), ops.notice('refresh'),
       messages(), dock()),
-    panel(),
+    !blank && panel(),
     overlay && h('div',{key:'scrim',class:'scrim',onclick:() => closeSide()})
   ])
   motion()

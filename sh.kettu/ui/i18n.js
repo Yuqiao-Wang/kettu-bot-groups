@@ -40,6 +40,13 @@ export const messages = {
   only: ['仅点名时','Only when mentioned'],
   mentionPrompt: ['输入 @ 点名成员，不点名只记录消息','Mention a member with @. Otherwise this message is saved without replies.'],
   allPrompt: ['不点名时所有成员都会答复','Everyone replies unless you mention someone'],
+  lead: ['默认接单','Default assignee'],
+  leadMember: ['默认接单成员','Default assignee'],
+  leadTag: ['默认接单 · @{tag}','Default assignee · @{tag}'],
+  leadPrompt: ['发消息；输入 @ 点名成员，不点名则交给默认接单成员 @{tag}','Message the group. Type @ to mention, or it goes to the default assignee @{tag}'],
+  leadHint: ['不点名的消息只交给这位成员。其他成员不会被唤醒；消息仍留在群记录里，之后轮到他们时照常能看到。@ 点名或回复某位成员时，交给被点名的成员。默认接单成员可以在回复末行 @ 一位成员派工。它不可用时会提示你，不会改发给全组。','Messages without a mention go to this member alone. Other members are not woken. The message stays in the group history, which they see when it is their turn. A mention or a reply goes to the member you name. The default assignee can hand work to one member by mentioning them on its last line. If it is unavailable you are told, and nothing goes to everyone instead.'],
+  leadSet: ['设为默认接单','Set as default'],
+  leadCurrent: ['当前','Current'],
   message: ['消息', 'Message'],
   placeholder: ['发消息；输入 @ 点名成员，不点名则自动选择', 'Message the group. Type @ to mention, or let the group pick'],
   send: ['发送', 'Send'],
@@ -66,6 +73,8 @@ export const messages = {
   removed: ['@{tag} 已移出群聊', '@{tag} was removed'],
   picked: ['{mode}：{tags}', '{mode}: {tags}'],
   no_match: ['没有找到合适的成员。请用 @ 点名，或补充成员的职责。', "No member fits. Mention one with @, or add to the members' roles."],
+  lead_unavailable: ['默认接单成员 @{tag} 无法接单：{reason}。消息已记录，没有交给任何成员。请用 @ 点名，或在群设置里更换。', 'Default assignee @{tag} cannot take this: {reason}. Saved, sent to no one. Mention a member with @ or change it in Group settings.'],
+  lead_cleared: ['默认接单成员 @{tag} 已移出，本群不再有默认接单成员。不点名的消息改按「{mode}」处理。', 'Default assignee @{tag} was removed. This group has none now. Messages without a mention follow “{mode}”.'],
   stopped: ['你停止了这一轮。', 'You stopped this round.'],
   members_changed: ['成员已变更，本轮已停止。', 'Membership changed. This round stopped.'],
   help_disabled: ['已撤销该成员的权限，相关求助已停止。', 'Permission revoked. Requests from this member were stopped.'],
@@ -96,6 +105,24 @@ export const messages = {
   storage_write: ['群聊记录保存失败。请重新打开群聊后重试。', 'Could not save group history. Reopen the group and try again.'],
   missing_group: ['找不到这个群聊。请从群聊列表重新选择。', 'Group not found. Pick another group from Groups.'],
   switched: ['群聊已切换，请重试。', 'The group changed. Try again.'],
+  far_offline: ['{name} 离线，没有送达。', '{name} is offline. Nothing was sent.'],
+  far_silent: ['{name} 没有回应。请确认它在线，并从同一来源装有同一版本的插件。', '{name} did not answer. Check that it is online and has the same version of this plugin from the same source.'],
+  far_denied: ['{name} 没有向这台电脑开放群聊。可以在那台电脑的「跨机共享」里打开。', '{name} does not open its groups to this computer. Turn that on under Sharing on that computer.'],
+  far_only: ['这项操作要在群所在的电脑上做。', 'Do this on the computer the group lives on.'],
+  farAsking: ['正在读取…', 'Reading…'],
+  farSilent: ['没有回应', 'No response'],
+  farDenied: ['未开放', 'Not shared'],
+  farLoading: ['正在读取 {name} 上的群聊…', 'Reading the group on {name}…'],
+  awayOffline: ['{name} 离线', '{name} is offline'],
+  awayOfflineHint: ['这个群在 {name} 上。那台电脑上线后会自动显示，可以先看别的群。', 'This group lives on {name}. It comes back once that computer is online. Open another group meanwhile.'],
+  awaySilent: ['{name} 没有回应', '{name} did not answer'],
+  awayDenied: ['{name} 没有开放群聊', '{name} keeps its groups to itself'],
+  awayUnpaired: ['这台电脑已取消配对', 'This computer is no longer paired'],
+  awayPick: ['请从群列表里选择别的群聊。', 'Pick another group from the list.'],
+  awayInput: ['连上这台电脑后才能发消息', 'Messages go out once this computer is reachable'],
+  guestTitle: ['这台电脑上的群聊', 'Groups on this computer'],
+  guestHint: ['{label}可以在它自己的页面里看到这里的群聊，发消息、改群设置。任务仍在这台电脑上运行，使用这里的模型额度。头像图片不会发过去。', '{label} sees the groups of this computer in its own page, posts to them and changes their settings. Work still runs here, on the model quota of this computer. Avatar photos are not sent.'],
+  guestToggle: ['允许{label}查看和使用这台电脑上的群聊', 'Let {label} see and use the groups on this computer'],
   name_required: ['请输入群名', 'Enter a group name.'],
   group_limit: ['最多可以创建 20 个群聊。', 'You can create up to 20 groups.'],
   missing_host: ['找不到这台配对电脑', 'Paired computer not found.'],
@@ -213,7 +240,8 @@ export function t(key, args = {}) {
   return pair[zh ? 0 : 1].replace(/\{(\w+)\}/g, (_, name) => args[name] ?? '')
 }
 export const tagList = tags => tags.map(tag => '@' + tag).join(zh ? '、' : ', ')
-export const title = r => r.id === 'home' && r.title === '我的群聊' ? t('default_group') : r.title
+// A group of another computer carries that computer's id for it as rid.
+export const title = r => (r.rid || r.id) === 'home' && r.title === '我的群聊' ? t('default_group') : r.title
 export const computer = b => b.host === 'local' ? t('local') : b.label
 export const reason = error => t(error.code, error.a)
 
@@ -221,7 +249,8 @@ export function eventText({ e, a = {}, text }) {
   if (!e || !Object.hasOwn(messages, e)) return text
   if (e === 'joined') return t(e, {tag:a.tag, computer:computer(a)})
   if (e === 'picked') return t(e, {mode:t(a.mode), tags:tagList(a.tags)})
-  if (e === 'unfinished') return t(e, {tag:a.tag, reason:t(a.reason, a)})
+  if (e === 'unfinished' || e === 'lead_unavailable') return t(e, {tag:a.tag, reason:t(a.reason, a)})
+  if (e === 'lead_cleared') return t(e, {tag:a.tag, mode:t(a.mode === 'mention' ? 'only' : a.mode === 'all' ? 'all' : 'auto')})
   const stopped = ['stopped','members_changed','help_disabled'].includes(e)
   return t(e, a) + (stopped ? t('late') : '')
 }

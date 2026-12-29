@@ -31,11 +31,15 @@ function roundStrip(ui) {
       'sm danger',{id:'stop',...ui.ops.attrs('stop')}))
 }
 
-function audience(result, menu, room) {
+export function audience(result, menu, room) {
   if (result.error && editingMention(result.error, menu)) return span('aud', t('mentionMember'))
   if (result.error) return h('span',{class:'aud bad',role:'alert'},reason(result.error))
+  const lead = room.people.find(b => b.key === room.lead)
+  // Warn before sending: an unavailable default assignee gets no fallback.
+  const down = ['offline','gone'].includes(lead?.state) ? ' · ' + t(lead.state) : ''
   const value = result.mode === 'all' ? t('everyone',{n:result.tags.length}) :
     result.mode === 'mention' ? tagList(result.tags) :
+    lead ? t('leadTag',{tag:lead.tag}) + down :
     room.replyMode === 'all' ? t('everyone',{n:room.people.length}) :
     room.replyMode === 'mention' ? t('only') : t('auto')
   return span('aud',t('audience'),h('b',{},value))
@@ -191,11 +195,12 @@ export function composer(ui) {
     const text = value()
     const result = recipients(text,room().people)
     const disabled = !room().people.length
+    const lead = room().people.find(b => b.key === room().lead)
     return [
       suggestions(),
       h('textarea', {
         id:'input', value:text, rows:1, maxlength:1800, disabled, 'aria-label':t('message'),
-        placeholder:t(disabled ? 'no_members' : room().replyMode === 'mention' ?
+        placeholder:lead ? t('leadPrompt',{tag:lead.tag}) : t(room().away ? 'awayInput' : disabled ? 'no_members' : room().replyMode === 'mention' ?
           'mentionPrompt' : room().replyMode === 'all' ? 'allPrompt' : 'placeholder'), 'aria-controls':'suggest',
         oncompositionstart:e => {
           e.target.composing = true

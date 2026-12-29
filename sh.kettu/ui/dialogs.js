@@ -1,6 +1,6 @@
 import { avatarEditor } from './avatars.js'
 import { botAvatar } from './bot-avatar.js'
-import { t, reason, title } from './i18n.js'
+import { t, reason, title, computer } from './i18n.js'
 import { h, span, box, button, icon } from './dom.js'
 import { toggle } from './panel.js'
 
@@ -25,10 +25,17 @@ function invite(ui, run) {
   }
   const existing = new Set(data.room.people.map(b => b.key))
   const groups = []
-  for (const host of [{id:'local',name:t('local')},...data.hosts]) {
-    const name = hostLabel(host,data.hosts)
-    const local = host.id === 'local'
-    const candidates = data.bots.filter(b => b.host === host.id &&
+  // A group of another computer invites from what that computer reaches, itself first.
+  const far = !creating && data.far
+  const bots = far ? far.bots : data.bots
+  const hosts = far ? far.hosts : data.hosts
+  const here = {id:'local',name:t('local')}
+  const sections = !far ? [here,...hosts] :
+    [{id:far.host,name:far.name,home:true},...(bots.some(b => b.host === 'local') ? [here] : []),...hosts]
+  for (const host of sections) {
+    const name = hostLabel(host,hosts)
+    const local = host.id === 'local' || host.home
+    const candidates = bots.filter(b => b.host === host.id &&
       [name,b.handle,b.name,b.role].join(' ').toLowerCase().includes(search))
     if (search && !candidates.length) continue
     const status = !host.online ? t('offline') : host.found == null ?
@@ -71,6 +78,7 @@ function sharing(ui, run) {
   dialog.host = host.id
   const label = hostLabel(host,all)
   const grants = new Set(data.shared.filter(g => g.host === host.id).map(g => g.id))
+  const closed = (data.closed || []).includes(host.id)
   const bots = new Map(data.bots.filter(b => b.host === 'local' && (!host.missing || grants.has(b.id)))
     .map(b => [b.id,b]))
   for (const id of grants) {
@@ -91,6 +99,11 @@ function sharing(ui, run) {
       },span(other.online ? 'dot ok' : 'dot'),span('grow',hostLabel(other,all)),
       !other.online && span('note',t('offline'))))),
       h('div',{key:host.id,class:'grants'},
+        // Groups are open to a paired computer until they are shut here. Bots are shared one by one.
+        (!host.missing || closed) && h('div',{key:'guest',class:'pick guest'},
+          span('avatar sm',icon('group')),
+          box('grow',h('b',{},t('guestTitle')),h('small',{},t('guestHint',{label}))),
+          toggle(t('guestToggle',{label}),!closed,() => run({type:'guest',host:host.id,on:closed}),ops.attrs('dialog','guest'))),
         !bots.size && box('note',t('noBots')),
         [...bots.values()].map(b => {
           const shared = grants.has(b.id)
@@ -102,6 +115,24 @@ function sharing(ui, run) {
             toggle(t('shareToggle',{label,name:b.name}), shared, () =>
               run({type:'share',host:host.id,id:b.id,on:!shared}),ops.attrs('dialog',b.id)))
         })))
+  ]
+}
+
+// The member who alone takes the messages that mention nobody.
+function leadMember(ui, run) {
+  const {data:{room}, ops} = ui
+  return [
+    h('p',{class:'note'},t('leadHint')),
+    h('div',{key:'members',class:'candidates'},room.people.map(b => {
+      const detail = ['@' + b.tag, computer(b), b.role].filter(Boolean).join(' · ')
+      return h('div',{key:b.key,class:'pick'},
+        botAvatar(b,24),
+        box('grow',h('b',{class:'clip'},b.name),h('small',{class:'clip',title:detail},detail)),
+        ['offline','gone'].includes(b.state) && span('badge',t(b.state)),
+        b.key === room.lead ? span('badge',t('leadCurrent')) :
+          button('leadSet',null,() => run({type:'mode',mode:'lead',key:b.key},'',true),'primary sm',
+            {...ops.attrs('dialog',b.key),'aria-label':t('leadSet') + ' @' + b.tag}))
+    }))
   ]
 }
 
@@ -154,6 +185,8 @@ export function dialogContent(ui) {
   } else if (type === 'inviteMembers') {
     body = invite(ui,run)
     footer.unshift(button('scan','reload',() => run({type:'scan'}),'line',ops.attrs('dialog','scan')),span('grow'))
+  } else if (type === 'leadMember') {
+    body = leadMember(ui,run)
   } else body = sharing(ui,run)
   return [
     h('header',{key:'heading'},h('h3',{id:'dialogTitle'},t(type)),button('dismiss','x',closeDialog,'icon')),

@@ -7,7 +7,7 @@ export const bots = [
   { id: 'c', handle: 'cy', name: 'Cy', description: 'testing' }
 ]
 
-export function world(options = {}) {
+export function world({groups, ...options} = {}) {
   const state = { bots: structuredClone(bots), hosts: [], status: 'running', reply: '', handoffs: [] }
   const plugin = loadPlugin('.', {
     openPages: 1,
@@ -27,7 +27,16 @@ export function world(options = {}) {
       }
       throw Error('Unexpected tool ' + name)
     },
-    ...options
+    ...options,
+    // Unless a test asks for groups, a paired computer neither gets nor records the
+    // traffic that lists and opens groups, like a version that knows only Bots and jobs.
+    remoteStreamSend(entry) {
+      if (!groups && ['watch','state','page'].includes(entry.payload?.op)) {
+        plugin.remoteSent.splice(plugin.remoteSent.lastIndexOf(entry), 1)
+        return
+      }
+      return options.remoteStreamSend?.(entry)
+    }
   })
   const last = () => plugin.posted.at(-1).message
   async function ui(type, fields = {}, frame = 'one') {
@@ -65,19 +74,21 @@ export function restart(w) {
   return next
 }
 
-export function pair() {
+// With groups, both computers also list and open each other's groups, and know their own id.
+export function pair({groups} = {}) {
   const net = {up:true}
   const pending = []
   const machines = {}
   function connect(from, to, storage) {
     const w = world({
-      storage,
+      storage, groups,
       remoteStreamSend({hostId, channel, payload}) {
         if (!net.up) throw Error('Host is offline')
         if (hostId === to) pending.push(machines[to].receive(from, structuredClone(payload), channel))
       }
     })
     w.state.hosts = [{id:to, name:'Desk ' + to, platform:'linux', get online() { return net.up }}]
+    if (groups) w.state.hosts.push({id:from, name:'Desk ' + from, platform:'linux', online:true, isSelf:true})
     machines[from] = w
     return w
   }
@@ -100,7 +111,12 @@ export function pair() {
     return rex
   }
   const restartA = () => connect('A', 'B', Object.fromEntries(A.plugin.storage))
-  return {A, B, net, settle, share, join, restartA}
+  function restartB() {
+    const next = connect('B', 'A', Object.fromEntries(machines.B.plugin.storage))
+    next.state.bots = B.state.bots
+    return next
+  }
+  return {A, B, net, settle, share, join, restartA, restartB}
 }
 
 export async function fullGroup(w, char) {

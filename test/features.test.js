@@ -214,6 +214,172 @@ test('native default follows group mode while a chosen member overrides it',asyn
   assert.equal(w.last().round.current.tag,'ben')
 })
 
+test('a default assignee alone takes unaddressed messages while mentions still choose',async () => {
+  const w = world()
+  const [,ben] = (await w.invite(3)).room.people
+  assert.equal(w.last().room.lead,null)
+  await w.ui('mode',{mode:'all'})
+  for (const key of [undefined,'gone']) {
+    assert.equal((await w.ui('mode',{mode:'lead',key})).error.code,'missing_member')
+  }
+  const set = await w.ui('mode',{mode:'lead',key:ben.key})
+  assert.equal(set.done,'mode')
+  assert.equal(set.room.lead,ben.key)
+  assert.equal(set.room.replyMode,'all')
+  const {round} = await w.send('ship it')
+  assert.deepEqual(round.route,{mode:'lead',tags:['ben']})
+  assert.deepEqual(round.queue,[])
+  assert.match(w.state.handoffs[0].text,/你是本群的默认接单成员/)
+  await w.answer('shipped')
+  assert.equal(w.last().round,null)
+  assert.equal(w.last().room.log.at(-1).mode,'lead')
+  assert.deepEqual((await w.send('@ada check','two')).round.route,{mode:'mention',tags:['ada']})
+  await w.wake()
+  assert.doesNotMatch(w.state.handoffs[1].text,/默认接单/)
+  assert.match(JSON.parse(w.state.handoffs[1].contextSummary).map(row => row[2]).join(),/ship it/)
+  assert.deepEqual((await w.send('@all sync','three')).round.route,{mode:'all',tags:['ada','ben','cy']})
+  for (let i = 0; i < 5; i++) await w.wake()
+  assert.equal(w.last().round,null)
+  assert.deepEqual(w.state.handoffs.map(h => h.bot),['b','a','a','b','c'])
+  assert.equal(w.plugin.questions.length,0)
+  assert.equal((await restart(w).ui('open')).room.lead,ben.key)
+  assert.equal((await w.ui('create',{title:'Next'})).room.lead,null)
+  await w.ui('pick',{id:'home'})
+  const off = await w.ui('mode',{mode:'mention'})
+  assert.equal(off.room.lead,null)
+  assert.equal(off.room.replyMode,'mention')
+  await w.send('note','four')
+  assert.equal(w.last().room.log.at(-1).e,'mention_only')
+})
+
+test('the default assignee hands work to one member and gets the answer back',async () => {
+  const w = world()
+  const [,ben] = (await w.invite(3)).room.people
+  await w.ui('mode',{mode:'lead',key:ben.key})
+  await w.send('plan the release')
+  w.state.status = 'delivered'
+  for (const reply of ['I take it\n@ada check the schema?','schema is fine','released']) {
+    if (!w.last().round.current) await w.wake()
+    w.state.reply = reply
+    await w.wake()
+  }
+  assert.deepEqual(w.state.handoffs.map(h => h.bot),['b','a','b'])
+  assert.match(w.state.handoffs[1].text,/@ben 向你求助/)
+  assert.doesNotMatch(w.state.handoffs[1].text,/你是本群的默认接单成员/)
+  const replies = w.last().room.log.filter(m => m.kind === 'bot')
+  assert.deepEqual(replies.map(m => m.re),[undefined,{kind:'ask',tag:'ben'},{kind:'back',tag:'ada'}])
+  assert.deepEqual(replies.map(m => m.mode),['lead','lead','lead'])
+  assert.equal(w.last().round,null)
+})
+
+test('an unavailable default assignee is reported and nobody else is woken',async () => {
+  const w = world()
+  const [,ben] = (await w.invite(3)).room.people
+  await w.ui('mode',{mode:'all'})
+  await w.ui('mode',{mode:'lead',key:ben.key})
+  w.state.bots[1].paused = true
+  const page = await w.send('ship it')
+  assert.equal(page.room.log.at(-1).e,'lead_unavailable')
+  assert.deepEqual(page.room.log.at(-1).a,{tag:'ben',reason:'unavailable'})
+  assert.equal(page.round,null)
+  assert.equal(page.room.people[1].state,'gone')
+  assert.deepEqual(page.room.pending,[])
+  await w.plugin.advance(4000)
+  assert.equal(w.state.handoffs.length,0)
+  assert.equal(w.plugin.questions.length,0)
+  const zh = (await view(w,'history',{group:'home'},'zh-CN')).rows[0]
+  assert.equal(zh.title,'默认接单成员 @ben 无法接单：成员已暂停、私密或不可用。消息已记录，没有交给任何成员。请用 @ 点名，或在群设置里更换。')
+  assert.equal(zh.icon,'alert')
+  const en = (await view(w,'history')).rows[0]
+  assert.match(en.title,/^Default assignee @ben cannot take this: .+ sent to no one\./)
+  assert.ok(en.title.length <= 200)
+  assert.equal((await w.send('@ada take it','two')).round.current.tag,'ada')
+  await w.answer('taken')
+  w.state.bots[1].paused = false
+  assert.deepEqual((await w.send('again','three')).round.route,{mode:'lead',tags:['ben']})
+  assert.deepEqual(w.state.handoffs.map(h => h.bot),['a','b'])
+})
+
+test('an unreadable roster ends the turn of the default assignee without a fallback',async () => {
+  const w = world()
+  const [,ben] = (await w.invite(3)).room.people
+  await w.ui('mode',{mode:'lead',key:ben.key})
+  w.state.bots = null
+  const page = await w.send('ship it')
+  assert.equal(page.room.log.at(-1).e,'unfinished')
+  assert.equal(page.room.log.at(-1).a.tag,'ben')
+  assert.equal(page.round,null)
+  await w.plugin.advance(4000)
+  assert.equal(w.state.handoffs.length,0)
+  assert.equal(w.plugin.questions.length,0)
+})
+
+test('an offline computer stops its default assignee at once, and a later message goes through',async () => {
+  const {A,B,join,net,settle} = pair()
+  const rex = await join()
+  for (const bot of A.last().bots.filter(b => b.host === 'local')) await A.ui('invite',{key:bot.key})
+  await A.ui('mode',{mode:'lead',key:rex.key})
+  net.up = false
+  const sent = A.plugin.remoteSent.length
+  const page = await A.send('ship it')
+  assert.deepEqual(page.room.log.at(-1).a,{tag:'rex',reason:'offline'})
+  assert.equal(page.round,null)
+  assert.equal(page.room.people[0].state,'offline')
+  await A.plugin.advance(4000)
+  assert.equal(A.plugin.remoteSent.length,sent)
+  assert.equal(A.state.handoffs.length,0)
+  net.up = true
+  assert.deepEqual((await A.send('again','two')).round.route,{mode:'lead',tags:['rex']})
+  await settle()
+  assert.equal(B.state.handoffs.length,1)
+  assert.equal(A.state.handoffs.length,0)
+})
+
+test('removing the default assignee clears it and names the mode that takes over',async () => {
+  const w = world()
+  const [ada,ben,cy] = (await w.invite(3)).room.people
+  await w.ui('mode',{mode:'all'})
+  await w.ui('mode',{mode:'lead',key:ben.key})
+  const kept = await w.ui('remove',{key:cy.key})
+  assert.equal(kept.room.log.at(-1).e,'removed')
+  assert.equal(kept.room.lead,ben.key)
+  const removed = await w.ui('remove',{key:ben.key})
+  assert.deepEqual(removed.room.log.slice(-2).map(m => m.e),['removed','lead_cleared'])
+  assert.deepEqual(removed.room.log.at(-1).a,{tag:'ben',mode:'all'})
+  assert.equal(removed.room.lead,null)
+  assert.equal((await view(w,'history',{group:'home'},'zh')).rows[0].title,
+    '默认接单成员 @ben 已移出，本群不再有默认接单成员。不点名的消息改按「所有人」处理。')
+  assert.match((await view(w,'history')).rows[0].title,/follow “Everyone”\.$/)
+  assert.deepEqual((await w.send('hello')).round.route,{mode:'all',tags:['ada']})
+  assert.equal(ada.tag,'ada')
+})
+
+test('native compose names the default assignee, and a chosen recipient overrides it',async () => {
+  const w = world()
+  const [,ben] = (await w.invite()).room.people
+  await w.ui('mode',{mode:'lead',key:ben.key})
+  for (const [locale,label] of [['zh-CN','默认接单 · @ben'],['en','Default assignee · @ben']]) {
+    const {fields} = await view(w,'compose',{group:'home'},locale)
+    assert.equal(fields[1].options[0].label,label)
+    assert.match(fields[0].placeholder,/@ben$/)
+  }
+  assert.deepEqual((await view(w,'members')).rows.map(row => row.badges.map(b => b.text)),
+    [['Available'],['Available','Default assignee']])
+  const {fields} = await view(w,'compose')
+  const post = to => act(w,'compose','send',{group:'home'},{text:'note',to})
+  await post(fields[1].options[2].value)
+  assert.deepEqual(w.last().round.route,{mode:'mention',tags:['ada']})
+  await w.answer('one')
+  await post('auto')
+  assert.deepEqual(w.last().round.route,{mode:'lead',tags:['ben']})
+  assert.equal((await view(w,'history',{group:'home'},'zh')).rows[0].subtitle,'默认接单')
+  await w.wake()
+  const reply = (await view(w,'history')).rows[0].actions[0].open
+  assert.equal((await view(w,'message',reply.params)).fields.at(-1).value,'Default assignee')
+  await post('all')
+  assert.deepEqual(w.last().round.route,{mode:'all',tags:['ada','ben']})
+})
+
 test('create with a selection is atomic, tags are unique and role defaults are kept', async () => {
   const w = world()
   w.state.bots[1].handle = 'ada'

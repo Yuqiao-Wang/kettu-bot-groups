@@ -10,6 +10,8 @@ export function avatarButton(ui, member, state, status) {
   const label = t(type) + (member ? ' @' + member.tag : '')
   const room = ui.data.room
   const tile = botAvatar(member || {name:title(room),avatar:room.avatar},32,state)
+  // Avatars are edited on the computer the group lives on, where the thumbnails stay.
+  if (room.host) return tile
   return h('button',{...tile.attrs,'aria-hidden':null,type:'button',
     title:status ? label+' · '+status : label,'aria-label':label,
     onclick:e => ui.openDialog(type,e.currentTarget,member)},tile.children)

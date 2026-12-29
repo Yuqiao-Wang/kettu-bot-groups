@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { operations } from '../sh.kettu/ui/actions.js'
 import { outbox, transcript, cachedTranscript } from '../sh.kettu/ui/chat.js'
+import { audience } from '../sh.kettu/ui/compose.js'
 import { dialogContent } from '../sh.kettu/ui/dialogs.js'
 import { icon } from '../sh.kettu/ui/dom.js'
 import { language, t } from '../sh.kettu/ui/i18n.js'
@@ -164,7 +165,7 @@ test('sharing distinguishes identical names and toggles the selected computer', 
     click(toggle)
     assert.deepEqual(sent.at(-1), {room:'home',type:'share',id:'1',host,on})
     ui.data.shared = on ? [{id:'1',host}] : []
-    assert.equal(one(dialog(),'role','switch').attrs['aria-busy'], 'true')
+    assert.equal(one(key(dialog(),'1'),'role','switch').attrs['aria-busy'], 'true')
     ack('share')
   }
   ui.data.bots = []
@@ -192,11 +193,12 @@ test('unpaired computers and missing Bots still offer revocation', ctx => {
   ])
 })
 
-test('member edits save role before authorization and collapse unchanged drafts', ctx => {
-  const {ui,panel,sent,ack} = page(ctx)
+test('the ask switch takes effect with one click, and Save is only for the role', ctx => {
+  const {ui,room,panel,sent,ack} = page(ctx)
   const member = () => key(panel(),'a')
   const expand = () => click(button(member(),'更多 @ada'))
   const save = () => click(button(member(),'保存'))
+  const ask = () => one(member(),'role','switch')
   expand()
   input(one(member(),'maxlength',140),' database ')
   save()
@@ -204,18 +206,39 @@ test('member edits save role before authorization and collapse unchanged drafts'
   assert.deepEqual(sent, [])
   expand()
   input(one(member(),'maxlength',140),'lead')
-  click(one(member(),'role','switch'))
-  assert.equal(one(member(),'role','switch').attrs['aria-checked'], 'true')
-  save()
-  assert.deepEqual(sent, [{type:'role',key:'a',room:'home',role:'lead'}])
-  ack('role')
-  assert.deepEqual(sent[1], {type:'authorize',key:'a',room:'home',on:true})
-  assert.equal(button(member(),'保存').attrs.disabled, true)
+  // The click itself sends the change. Until the group answers, the switch shows what the group has.
+  click(ask())
+  assert.deepEqual(sent, [{type:'authorize',key:'a',room:'home',on:true}])
+  assert.deepEqual([ask().attrs['aria-checked'], ask().attrs['aria-busy'], ask().attrs.disabled], ['false','true',true])
+  assert.deepEqual([button(member(),'保存').attrs['aria-busy'], button(member(),'保存').attrs.disabled], ['false',true])
+  room.people = [{...ada,canAsk:true}]
   ack('authorize')
-  assert.equal(button(member(),'更多 @ada').attrs['aria-expanded'], 'false')
+  assert.deepEqual([ask().attrs['aria-checked'], ask().attrs['aria-busy'], ask().attrs.disabled], ['true','false',false])
   assert.match(text(member()), /已保存/)
+  // Nothing else was sent, and the role that was being typed is still there to save.
+  assert.equal(sent.length, 1)
+  assert.equal(button(member(),'更多 @ada').attrs['aria-expanded'], 'true')
+  assert.equal(one(member(),'maxlength',140).attrs.value, 'lead')
+  save()
+  assert.deepEqual(sent.slice(1), [{type:'role',key:'a',room:'home',role:'lead'}])
+  assert.deepEqual([ask().attrs['aria-busy'], button(member(),'保存').attrs['aria-busy']], ['false','true'])
+  room.people = [{...ada,canAsk:true,role:'lead'}]
+  ack('role')
+  assert.equal(button(member(),'更多 @ada').attrs['aria-expanded'], 'false')
+  assert.equal(text(member()).match(/已保存/g).length, 1)
   ctx.mock.timers.tick(3000)
   assert.doesNotMatch(text(member()), /已保存/)
+  // Turning it off is one click as well, with nothing left for Save to do.
+  expand()
+  click(ask())
+  assert.deepEqual(sent.slice(2), [{type:'authorize',key:'a',room:'home',on:false}])
+  const lead = {...ada,role:'lead'}
+  room.people = [lead]
+  ack('authorize')
+  assert.equal(ask().attrs['aria-checked'], 'false')
+  save()
+  assert.equal(sent.length, 3)
+  assert.equal(button(member(),'更多 @ada').attrs['aria-expanded'], 'false')
   click(button(member(),'点名回复 @ada'))
   assert.deepEqual(ui.mention.mock.calls[0].arguments, ['ada'])
   expand()
@@ -223,24 +246,36 @@ test('member edits save role before authorization and collapse unchanged drafts'
   click(remove)
   const invite = id(panel(),'invite')
   click(invite)
-  assert.deepEqual(ui.openDialog.mock.calls.map(c => c.arguments), [['remove',remove,ada],['inviteMembers',invite]])
+  assert.deepEqual(ui.openDialog.mock.calls.map(c => c.arguments), [['remove',remove,lead],['inviteMembers',invite]])
 })
 
-test('a rejected role blocks authorization and keeps feedback in the original group', ctx => {
+test('a refused role or switch keeps its own feedback in the original group', ctx => {
   const {ui,room,panel,sent} = page(ctx)
+  const ask = () => one(panel(),'role','switch')
   click(button(panel(),'更多 @ada'))
   input(one(panel(),'maxlength',140),'lead')
-  click(one(panel(),'role','switch'))
   click(button(key(panel(),'a'),'保存'))
   ui.ops.receive({error:{code:'storage_write'}})
   assert.deepEqual(sent, [{type:'role',key:'a',role:'lead',room:'home'}])
   assert.ok(text(panel()).includes(t('storage_write')))
+  // A refused switch stays as it was and says why, without hiding what happened to the role.
+  click(ask())
+  assert.deepEqual(sent[1], {type:'authorize',key:'a',on:true,room:'home'})
+  ui.ops.receive({error:{code:'missing_member'}})
+  assert.deepEqual([ask().attrs['aria-checked'], ask().attrs['aria-busy'], ask().attrs.disabled], ['false','false',false])
+  assert.ok(text(panel()).includes(t('missing_member')))
+  assert.ok(text(panel()).includes(t('storage_write')))
   ui.data.room = {...room,id:'other'}
   assert.ok(!text(panel()).includes(t('storage_write')))
+  assert.ok(!text(panel()).includes(t('missing_member')))
   assert.equal(button(panel(),'更多 @ada').attrs['aria-expanded'], 'false')
   ui.data.room = room
   assert.equal(one(panel(),'maxlength',140).attrs.value, 'lead')
-  assert.equal(one(panel(),'role','switch').attrs['aria-checked'], 'true')
+  assert.ok(text(panel()).includes(t('storage_write')))
+  // Closing the member puts both notices away.
+  click(button(panel(),'更多 @ada'))
+  assert.ok(!text(panel()).includes(t('storage_write')))
+  assert.ok(!text(panel()).includes(t('missing_member')))
 })
 
 test('edits made during a save survive acknowledgement and group changes', ctx => {
@@ -318,7 +353,8 @@ test('system rows use the event icon and offer failed members another mention', 
   const {ui,room,chat} = page(ctx)
   const icons = {
     joined:'group',removed:'group',picked:'route',no_match:'alert',stopped:'group',
-    members_changed:'group',help_disabled:'group',unfinished:'alert',not_forwarded:'group',route_timeout:'group'
+    members_changed:'group',help_disabled:'group',unfinished:'alert',not_forwarded:'group',route_timeout:'group',
+    lead_unavailable:'alert',lead_cleared:'group'
   }
   room.log = Object.keys(icons).map(e => ({
     kind:'system',id:e,at:now,e,author:ada.key,a:{tag:'ada',host:'local',mode:'model',tags:['ada'],reason:'failed'}
@@ -327,7 +363,7 @@ test('system rows use the event icon and offer failed members another mention', 
   for (const [event,glyph] of Object.entries(icons)) {
     const row = key(tree,'m-' + event)
     assert.deepEqual(row.children[0], icon(glyph,14))
-    assert.equal(row.attrs.class.split(' ').includes('bad'), event === 'unfinished')
+    assert.equal(row.attrs.class.split(' ').includes('bad'), ['unfinished','lead_unavailable'].includes(event))
     assert.equal(all(row,'aria-label','重新点名').length, Number(event === 'unfinished'))
   }
   room.people = []
@@ -515,6 +551,124 @@ for (const locale of ['zh-CN','en']) {
     }
   })
 }
+
+test('settings choose the default assignee in a dialog and any other mode ends it',ctx => {
+  const {ui,room,panel,sent,ack,dialog} = page(ctx)
+  const control = () => id(panel(),'leadMode')
+  room.people = []
+  assert.equal(control().attrs.disabled,true)
+  room.people = [ada,{...ben,state:'offline'}]
+  assert.equal(control().attrs.disabled,false)
+  assert.equal(control().attrs['aria-pressed'],'false')
+  assert.equal(text(control()),'默认接单')
+  assert.equal(key(panel(),'auto').attrs['aria-pressed'],'true')
+  click(control())
+  assert.equal(ui.openDialog.mock.calls[0].arguments[0],'leadMember')
+  ui.dialog = {type:'leadMember',room:'home'}
+  assert.match(text(key(dialog(),'b')),/@bn · Laptop · frontend.*离线/)
+  click(button(dialog(),'设为默认接单 @bn'))
+  assert.deepEqual(sent,[{type:'mode',mode:'lead',key:'b',room:'home'}])
+  ui.ops.receive({error:{code:'missing_member'}})
+  assert.equal(ui.dialog.type,'leadMember')
+  assert.equal(text(key(dialog(),'result')),t('missing_member'))
+  click(button(dialog(),'设为默认接单 @bn'))
+  room.lead = 'b'
+  ack('mode')
+  assert.equal(ui.dialog,null)
+  assert.equal(control().attrs['aria-pressed'],'true')
+  assert.equal(text(control()),'默认接单 · @bn')
+  assert.equal(key(panel(),'auto').attrs['aria-pressed'],'false')
+  assert.equal(one(key(panel(),'b'),'class','badge lead').attrs['aria-label'],'默认接单')
+  assert.equal(text(one(key(panel(),'b'),'class','badge clip')),'离线')
+  assert.equal(all(key(panel(),'a'),'class','badge lead').length,0)
+  ui.dialog = {type:'leadMember',room:'home'}
+  assert.equal(all(dialog(),'aria-label','设为默认接单 @bn').length,0)
+  assert.match(text(key(dialog(),'b')),/当前/)
+  assert.ok(button(dialog(),'设为默认接单 @ada'))
+  ui.dialog = null
+  click(key(panel(),'all'))
+  assert.deepEqual(sent.at(-1),{type:'mode',mode:'all',room:'home'})
+})
+
+test('the composer and an empty chat name the default assignee and warn when it is down',ctx => {
+  const {ui,room} = page(ctx)
+  room.log = [{kind:'system',id:1,at:now,e:'joined',a:{tag:'ada',host:'local'}}]
+  const draw = cachedTranscript(ui)
+  const hint = () => text(id(draw(),'empty').children.find(node => node.tag === 'p'))
+  const replies = result => text(audience(result,null,room))
+  assert.equal(hint(),t('firstMessageHint'))
+  assert.equal(replies({mode:'auto',tags:[]}),'回答者：自动选择')
+  room.lead = 'a'
+  assert.equal(hint(),t('leadPrompt',{tag:'ada'}))
+  assert.equal(replies({mode:'auto',tags:[]}),'回答者：默认接单 · @ada')
+  assert.equal(replies({mode:'mention',tags:['ada']}),'回答者：@ada')
+  room.people = [{...ada,state:'gone'}]
+  assert.equal(replies({mode:'auto',tags:[]}),'回答者：默认接单 · @ada · 不可用')
+  room.lead = 'missing'
+  assert.equal(replies({mode:'auto',tags:[]}),'回答者：自动选择')
+})
+
+test('a group of another computer keeps avatars read-only, invites from its own computer and says why it is away',ctx => {
+  const {ui,room,chat,panel,dialog,sent} = page(ctx)
+  const far = '["B","home"]'
+  Object.assign(room,{id:far,rid:'home',host:'B',hostName:'Desk B'})
+  room.log = [{kind:'bot',at:now,id:2,text:'hello',tag:'ada',author:'a'}]
+  assert.equal(all(chat(),'aria-label','编辑成员头像 @ada').length,0)
+  assert.match(text(chat()),/hello/)
+  click(button(panel(),'更多 @ada'))
+  assert.equal(all(panel(),'aria-label','编辑成员头像').length,0)
+  assert.equal(all(panel(),'aria-label','编辑成员头像 @ada').length,0)
+  assert.equal(all(panel(),'id','editGroupAvatar').length,0)
+  assert.ok(id(panel(),'leadMode'))
+  ui.data.far = {host:'B',name:'Desk B',hosts:[{id:'C',name:'Den',online:true,found:1}],bots:[
+    {key:'r',id:'9',handle:'rex',name:'Rex',role:'review',host:'B',label:'Desk B'},
+    {key:'m',id:'1',handle:'amy',name:'Amy',role:'db',host:'local',label:'本机'},
+    {key:'c',id:'5',handle:'cy',name:'Cy',role:'',host:'C',label:'Den'}]}
+  ui.dialog = {type:'inviteMembers',room:far,query:''}
+  const tree = dialog()
+  assert.deepEqual(all(tree,'class','pick').map(n => n.attrs.key),['r','m','c'])
+  assert.deepEqual(['B','local','C'].map(k => text(key(tree,k).children[0])),['Desk B','本机','Den在线 · 共享了 1 位'])
+  click(button(tree,'加入 Rex'))
+  assert.deepEqual(sent,[{type:'invite',key:'r',room:far}])
+  ui.dialog = null
+  ui.ops.receive({done:'invite'})
+  Object.assign(room,{away:'offline',people:[],log:[]})
+  assert.equal(panel(),null)
+  assert.match(text(id(chat(),'away')),/Desk B 离线/)
+  click(button(chat(),'重试'))
+  assert.deepEqual(sent.at(-1),{type:'open',room:far})
+  ui.ops.receive({room})
+  for (const [away,words,retry] of [['loading',/正在读取 Desk B 上的群聊/,0],['silent',/Desk B 没有回应/,1],
+    ['denied',/Desk B 没有开放群聊/,1],['unpaired',/已取消配对/,0]]) {
+    room.away = away
+    assert.match(text(id(chat(),'away')),words)
+    assert.equal(all(chat(),'id','retryAway').length,retry)
+  }
+})
+
+test('sharing lets a paired computer be shut out of the groups here and let back in',ctx => {
+  const {ui,sent,dialog,ack} = page(ctx,'sharing')
+  ui.data.hosts = [{id:'peer',name:'Laptop',online:true}]
+  const toggle = () => button(dialog(),'允许Laptop查看和使用这台电脑上的群聊')
+  assert.equal(toggle().attrs['aria-checked'],'true')
+  click(toggle())
+  assert.deepEqual(sent,[{type:'guest',host:'peer',on:false,room:'home'}])
+  assert.equal(toggle().attrs['aria-busy'],'true')
+  ui.data.closed = ['peer']
+  ack('guest')
+  assert.equal(toggle().attrs['aria-checked'],'false')
+  click(toggle())
+  assert.deepEqual(sent.at(-1),{type:'guest',host:'peer',on:true,room:'home'})
+  ack('guest')
+  // A computer that is no longer paired has nothing to shut, unless it still is shut.
+  ui.data.hosts = []
+  ui.data.shared = [{host:'peer',id:'1'}]
+  const gone = '允许已取消配对的电脑查看和使用这台电脑上的群聊'
+  assert.equal(button(dialog(),gone).attrs['aria-checked'],'false')
+  ui.data.closed = []
+  assert.equal(all(dialog(),'aria-label',gone).length,0)
+  assert.equal(all(dialog(),'role','switch').length,1)
+})
 
 test('member and group avatar controls open editors and keep roster identity',ctx => {
   const {panel,ui,chat,room} = page(ctx)

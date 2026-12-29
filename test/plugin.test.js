@@ -359,6 +359,7 @@ const events = [
   ['joined',{tag:'ada',host:'local',label:'本机'}], ['removed',{tag:'ada'}],
   ['picked',{mode:'model',tags:['ada','ben']}], ['picked',{mode:'keyword',tags:['cy']}],
   ['no_match'], ['stopped'], ['members_changed'], ['help_disabled'], ['not_forwarded'], ['route_timeout'],
+  ['lead_unavailable',{tag:'ada',reason:'offline'}], ['lead_cleared',{tag:'ada',mode:'mention'}],
   ...reasons.map(reason => ['unfinished',{tag:'ada', reason, detail:'Original tool error'}])
 ]
 const errors = [
@@ -379,7 +380,7 @@ test('all events and failure reasons render in both languages through history', 
     assert.doesNotMatch(en[i].title, /原文|\p{Script=Han}|undefined|\{\w+\}/u)
     assert.match(en[i].title, /[a-z]/i)
     for (const row of [zh[i], en[i]]) {
-      assert.equal(row.icon, ['unfinished','no_match'].includes(code) ? 'alert' : 'info')
+      assert.equal(row.icon, ['unfinished','no_match','lead_unavailable'].includes(code) ? 'alert' : 'info')
       if (code !== 'unfinished') assert.equal(row.badges, undefined)
     }
     if (code === 'unfinished') {
@@ -558,7 +559,7 @@ test('longest member lists keep full handles and quota text within view limits',
 
 test('Kettu loads the localized catalog, original views and bilingual tool description', () => {
   const { entry, manifest } = world().plugin
-  assert.equal(manifest.version, '0.4.1')
+  assert.equal(manifest.version, '0.4.3')
   assert.equal(entry.kettu, '>=0.1.108')
   assert.equal(manifest.license, 'AGPL-3.0-only')
   assert.equal(typeof manifest.description, 'string')

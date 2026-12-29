@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { loadPluginFromSource } from '@kettuai/plugin-api/testing'
 import { language, messages, t, eventText, title } from '../sh.kettu/ui/i18n.js'
-import { markdown, highlights, recipients, atCursor, rankMentions, editingMention, clock, day, elapsed, turnStates } from '../sh.kettu/ui/text.js'
+import { markdown, highlights, recipients, atCursor, rankMentions, editingMention, clock, day, elapsed, turnStates, machineSections } from '../sh.kettu/ui/text.js'
 
 const source = readFileSync('sh.kettu/main.js', 'utf8')
 const manifest = JSON.parse(readFileSync('plugin.json', 'utf8'))
@@ -34,7 +34,12 @@ test('page translations match placeholders and cover all script codes', async ()
   language('zh-TW')
   assert.equal(title(group), '我的群聊')
   assert.equal(eventText({e:'picked',a:{mode:'keyword',tags:['ada','ben']}}), '按职责匹配：@ada、@ben')
+  assert.equal(eventText({e:'lead_unavailable',a:{tag:'ada',reason:'offline'}}),
+    '默认接单成员 @ada 无法接单：离线。消息已记录，没有交给任何成员。请用 @ 点名，或在群设置里更换。')
+  assert.equal(eventText({e:'lead_cleared',a:{tag:'ada',mode:'mention'}}),
+    '默认接单成员 @ada 已移出，本群不再有默认接单成员。不点名的消息改按「仅点名时」处理。')
   language('fr')
+  assert.match(eventText({e:'lead_cleared',a:{tag:'ada',mode:'auto'}}), /follow “auto-pick”\.$/)
   assert.equal(title(group), 'My group')
   assert.equal(eventText({e:'joined',a:{tag:'ada',host:'local',label:'本机'}}), '@ada joined · This computer')
   assert.equal(eventText({e:'unfinished',a:{tag:'ben',reason:'raw',detail:'exact $&'}}), '@ben did not finish: exact $&')
@@ -115,6 +120,18 @@ test('round members appear once, with current work overriding past and future tu
   assert.deepEqual([...states], [['ada','replying'],['ben','inQueue'],['cy','unfinishedState']])
 })
 
+test('the rail groups by computer only when a computer is paired', () => {
+  const groups = [{id:'home'},{id:'["B","home"]',host:'B'},{id:'x'},{id:'["C","y"]',host:'C'}]
+  assert.equal(machineSections(groups,[]), null)
+  assert.equal(machineSections(groups), null)
+  const sections = machineSections(groups,[{id:'B',name:'Desk',online:true,state:'ok'},{id:'D',name:'Den',online:false,state:'offline'}])
+  assert.deepEqual(sections.map(s => [s.id,s.name,s.state,s.groups.map(g => g.id)]),
+    [['local',undefined,undefined,['home','x']],['B','Desk','ok',['["B","home"]']],['D','Den','offline',[]]])
+  language('en')
+  assert.equal(title({id:'["B","home"]',rid:'home',title:'我的群聊'}), 'My group')
+  assert.equal(title({id:'["B","home"]',rid:'home',title:'Ops'}), 'Ops')
+})
+
 test('the page stays local and uses theme tokens and scalable type', () => {
   const dir = 'sh.kettu/ui/'
   for (const name of readdirSync(dir)) {
@@ -171,7 +188,7 @@ test('independent sends survive a room switch, rejection, retry and late confirm
   assert.equal(queue.forRoom('b').length,0)
 })
 
-test('member saves wait for the right acknowledgement and unlock after a timeout', ctx => {
+test('operations given together wait for the right acknowledgement and unlock after a timeout', ctx => {
   const sent = fakePage(ctx)
   const ops = operations({data:{room:{id:'test'}},draw() {}})
   ops.run('member',[{type:'role',role:'UI'},{type:'authorize',on:true}])

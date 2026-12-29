@@ -1,6 +1,8 @@
 // Bot Groups • Kettu 0.1.108. Group state belongs to the computer that created it.
 // A peer can submit one read-only discussion job ONLY to an explicitly shared Bot.
 // Message routing never grants a Bot membership-management or configuration rights.
+// The page of a paired computer of the same account may show and operate these groups,
+// through the checks of this computer's own page, until it is shut out under Sharing.
 const STORE='groups-v3', CHANNEL='botgroups-v3', SELF='local'
 const clip = (s,n) => s.slice(0,n).replace(/[\uD800-\uDBFF]$/, '')
 const cap = (s,n) => typeof s === 'string' ? clip(s.trim(), n) : ''
@@ -10,6 +12,10 @@ const uid=()=>kettu.call('random.bytes',12)
 const rec=(n,title)=>({id:n,title,people:[],aliases:[],log:[],memory:'',active:null,pending:[],seq:0,note:''})
 const saved=new Map()
 let db, roster=[], hosts=[], peers=[], scan='', warning=null, rosterKnown=false, timer, serial=Promise.resolve()
+// The groups of a paired computer stay on that computer. This one lists them and shows the
+// open one from memory, and saves only which group the page was on.
+const far=new Map(), asks=new Map(), watchers=new Map()
+let farRoom=null, selfId='', reached=0, quiet='', hostsKnown=false
 const now=()=>Date.now()
 const byId=id=>db.rooms.find(r=>r.id===id)
 const localBot=id=>roster.find(b=>b.id===id)
@@ -52,6 +58,8 @@ const messages = {
   only: ['仅点名时','Only when mentioned'],
   mentionPrompt: ['输入 @ 点名成员，不点名只记录消息','Mention a member with @. Otherwise this message is saved without replies.'],
   allPrompt: ['不点名时所有成员都会答复','Everyone replies unless you mention someone'],
+  lead: ['默认接单','Default assignee'],
+  leadPrompt: ['发消息；输入 @ 点名成员，不点名则交给默认接单成员 @{tag}','Message the group. Type @ to mention, or it goes to the default assignee @{tag}'],
   message: ['消息', 'Message'],
   placeholder: ['发消息；输入 @ 点名成员，不点名则自动选择', 'Message the group. Type @ to mention, or let the group pick'],
   quota: ['成员：{tags}。发给 Bot 会使用模型额度。', 'Members: {tags}. Sending to Bots uses model quota.'],
@@ -93,6 +101,8 @@ const messages = {
   removed: ['@{tag} 已移出群聊', '@{tag} was removed'],
   picked: ['{mode}：{tags}', '{mode}: {tags}'],
   no_match: ['没有找到合适的成员。请用 @ 点名，或补充成员的职责。', "No member fits. Mention one with @, or add to the members' roles."],
+  lead_unavailable: ['默认接单成员 @{tag} 无法接单：{reason}。消息已记录，没有交给任何成员。请用 @ 点名，或在群设置里更换。', 'Default assignee @{tag} cannot take this: {reason}. Saved, sent to no one. Mention a member with @ or change it in Group settings.'],
+  lead_cleared: ['默认接单成员 @{tag} 已移出，本群不再有默认接单成员。不点名的消息改按「{mode}」处理。', 'Default assignee @{tag} was removed. This group has none now. Messages without a mention follow “{mode}”.'],
   stopped: ['你停止了这一轮。', 'You stopped this round.'],
   members_changed: ['成员已变更，本轮已停止。', 'Membership changed. This round stopped.'],
   help_disabled: ['已撤销该成员的权限，相关求助已停止。', 'Permission revoked. Requests from this member were stopped.'],
@@ -123,6 +133,10 @@ const messages = {
   storage_write: ['群聊记录保存失败。请重新打开群聊后重试。', 'Could not save group history. Reopen the group and try again.'],
   missing_group: ['找不到这个群聊。请从群聊列表重新选择。', 'Group not found. Pick another group from Groups.'],
   switched: ['群聊已切换，请重试。', 'The group changed. Try again.'],
+  far_offline: ['{name} 离线，没有送达。', '{name} is offline. Nothing was sent.'],
+  far_silent: ['{name} 没有回应。请确认它在线，并从同一来源装有同一版本的插件。', '{name} did not answer. Check that it is online and has the same version of this plugin from the same source.'],
+  far_denied: ['{name} 没有向这台电脑开放群聊。可以在那台电脑的「跨机共享」里打开。', '{name} does not open its groups to this computer. Turn that on under Sharing on that computer.'],
+  far_only: ['这项操作要在群所在的电脑上做。', 'Do this on the computer the group lives on.'],
   name_required: ['请输入群名', 'Enter a group name.'],
   group_limit: ['最多可以创建 20 个群聊。', 'You can create up to 20 groups.'],
   missing_host: ['找不到这台配对电脑', 'Paired computer not found.'],
@@ -175,6 +189,7 @@ function enqueue(fn) {
             rooms.push(room)
           }
           db = {...index, rooms}
+          if (!spot(idOf(db.remote?.host,db.remote?.id))) delete db.remote
           await updateBadge()
         }
       } catch {
@@ -335,12 +350,15 @@ async function syncLocal() {
   rosterKnown = true
   await publish({sync:true})
 }
+function setHosts(list) {
+  hosts=list.filter(h => !h.isSelf).map(h=>({id:h.id,name:cap(h.name,60)||h.id,online:!!h.online}))
+  peers=peers.filter(p=>hosts.some(h=>h.id===p.id&&h.online))
+  selfId=cap(list.find(h => h.isSelf)?.id,160)
+  hostsKnown=true
+}
 async function refreshHosts(){
-  try{
-    const list=await kettu.call('remote.hosts.list')
-    hosts=list.filter(h => !h.isSelf).map(h=>({id:h.id,name:cap(h.name,60)||h.id,online:!!h.online}))
-    peers=peers.filter(p=>hosts.some(h=>h.id===p.id&&h.online))
-  } catch { hosts=[];peers=[];warning ||= {code:'hosts_unavailable', a:{}} }
+  try{ setHosts(await kettu.call('remote.hosts.list')) }
+  catch { hosts=[];peers=[];warning ||= {code:'hosts_unavailable', a:{}} }
 }
 function say(r,who,text,tag='',kind='bot') {
   if (kind === 'bot') r.seen ??= r.seq
@@ -363,8 +381,12 @@ function eventText(locale, e, a) {
   if (e === 'joined') {
     return t(locale, e, { tag: a.tag, computer: a.host === SELF ? t(locale, 'local') : a.label })
   }
-  if (e === 'unfinished') {
+  if (e === 'unfinished' || e === 'lead_unavailable') {
     return t(locale, e, { tag: a.tag, reason: t(locale, a.reason, a) })
+  }
+  if (e === 'lead_cleared') {
+    const mode = a.mode === 'mention' ? 'only' : a.mode === 'all' ? 'all' : 'automatic'
+    return t(locale, e, { tag: a.tag, mode: t(locale, mode) })
   }
   const text = t(locale, e, a)
   return ['stopped', 'members_changed', 'help_disabled'].includes(e) ? text + t(locale, 'late') : text
@@ -388,7 +410,8 @@ function memberState(b) {
 function viewRoom(r) {
   const directory = new Map(available().map(b => [b.key, b.avatar]))
   return {
-    id: r.id, title: r.title, avatar:roomAvatar(r.avatar), seen:r.seen ?? r.seq, replyMode:r.replyMode || 'auto', log: r.log, memory: r.memory, memoryAt: r.memoryAt ?? null,
+    id: r.id, title: r.title, avatar:roomAvatar(r.avatar), seen:r.seen ?? r.seq, replyMode:r.replyMode || 'auto', lead:leadOf(r)?.key ?? null,
+    log: r.log, memory: r.memory, memoryAt: r.memoryAt ?? null,
     people: r.people.map(({customAvatar,...b}) => {
       const custom = roomAvatar(customAvatar)
       const original = directory.has(b.key) ? directory.get(b.key) : portableAvatar(b.avatar)
@@ -450,15 +473,398 @@ function currentRoom() {
   requireInput(room,'missing_group')
   return room
 }
+// ── Groups of paired computers, as this computer's page sees them ──────────────────────
+// The page names such a group by its computer and its own id in one string. A group of
+// this computer keeps its plain id, which never starts with a bracket.
+function spot(id) {
+  if (typeof id !== 'string' || id[0] !== '[') return null
+  try {
+    const [host, room] = JSON.parse(id)
+    if (typeof host === 'string' && host && host !== SELF && host.length <= 160 &&
+        (room === 'home' || validKey(room))) return {host, id:room}
+  } catch { /* Not a group of another computer. */ }
+  return null
+}
+const hostName = id => hosts.find(h => h.id === id)?.name || id
+const hostsFound = () => hosts.map(h => ({ ...h, found: peers.find(p => p.id === h.id)?.bots.length }))
+const str = (v,n) => typeof v === 'string' ? clip(v,n) : ''
+const nat = v => Number.isSafeInteger(v) && v >= 0 ? v : 0
+const strs = v => Array.isArray(v) ? v.filter(s => typeof s === 'string').slice(0,40).map(s => clip(s,40)) : []
+const plain = a => a?.kind === 'photo' ? null : a
+function sum(s) {
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
+  return s.length + '.' + (h >>> 0)
+}
+function bytes(s) {
+  let n = s.length
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    if (c > 0x7f) n += c > 0x7ff ? 2 : 1
+  }
+  return n
+}
+// Whatever another computer sends is checked like the input of a page. Its own members
+// and messages are relabelled with its name, so that "this computer" stays true here.
+function farPlace(from, host, label) {
+  if (host === SELF) return {host:from, label:hostName(from)}
+  if (selfId && host === selfId) return {host:SELF, label:'本机'}
+  return {host:str(host,160), label:str(label,60)}
+}
+function farSummary(from, g) {
+  if (!g || !(g.id === 'home' || validKey(g.id))) return null
+  const m = g.last
+  return {
+    id:idOf(from,g.id), rid:g.id, host:from, title:str(g.title,32), avatar:plain(roomAvatar(g.avatar)),
+    unread:nat(g.unread), n:nat(g.n), live:g.live === true, needs:g.needs === true, current:str(g.current,40) || null,
+    last:m && typeof m === 'object' ? {tag:str(m.tag,40), kind:str(m.kind,10), text:str(m.text,240), at:nat(m.at)} : null
+  }
+}
+function farPerson(from, b) {
+  if (!b || typeof b.key !== 'string' || !b.key || b.key.length > 400 ||
+      typeof b.tag !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,40}$/i.test(b.tag)) return null
+  return {
+    key:b.key, id:str(b.id,160), tag:b.tag, handle:str(b.handle,40), name:str(b.name,48) || b.tag, role:str(b.role,140),
+    ...farPlace(from,b.host,b.label), canAsk:b.canAsk === true,
+    state:['ok','gone','offline','unknown'].includes(b.state) ? b.state : 'unknown', avatar:plain(roomAvatar(b.avatar))
+  }
+}
+function farCard(from, b) {
+  if (!b || typeof b.key !== 'string' || !b.key || b.key.length > 400 ||
+      typeof b.handle !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(b.handle)) return null
+  return {key:b.key, id:str(b.id,160), handle:b.handle, name:str(b.name,48) || b.handle, role:str(b.role,140),
+    avatar:portableAvatar(b.avatar), ...farPlace(from,b.host,b.label)}
+}
+function farEntry(from, m) {
+  if (!m || !['owner','bot','system'].includes(m.kind) || !Number.isSafeInteger(m.id)) return null
+  const out = {id:m.id, at:nat(m.at), who:str(m.who,48), text:str(m.text,3200), tag:str(m.tag,40), kind:m.kind}
+  for (const key of ['client','author','e','mode','thread','ticket']) {
+    if (typeof m[key] === 'string' && m[key]) out[key] = clip(m[key],400)
+  }
+  if (m.cut === true) out.cut = true
+  if (Number.isSafeInteger(m.replyTo)) out.replyTo = m.replyTo
+  if (m.re && ['ask','back'].includes(m.re.kind)) out.re = {kind:m.re.kind, tag:str(m.re.tag,40)}
+  if (m.kind === 'bot' && typeof m.source === 'string') {
+    let host
+    try { host = JSON.parse(out.author)[0] } catch { /* An old row names no author. */ }
+    out.source = m.source === SELF ? hostName(from) : selfId && host === selfId ? SELF : clip(m.source,60)
+  }
+  if (out.e) {
+    const a = out.a = {}, given = m.a && typeof m.a === 'object' ? m.a : {}
+    for (const key of ['tag','mode','reason','detail']) if (typeof given[key] === 'string') a[key] = clip(given[key],300)
+    if (out.e === 'picked' || Array.isArray(given.tags)) a.tags = strs(given.tags)
+    if (typeof given.host === 'string') Object.assign(a, farPlace(from,given.host,given.label))
+  }
+  return out
+}
+function farRoomOf(from, v) {
+  if (!v || !(v.id === 'home' || validKey(v.id)) || !Array.isArray(v.people) || !Array.isArray(v.pending)) return null
+  return {
+    id:idOf(from,v.id), rid:v.id, host:from, hostName:hostName(from), title:str(v.title,32), avatar:plain(roomAvatar(v.avatar)),
+    seen:nat(v.seen), seq:nat(v.seq), replyMode:['all','mention'].includes(v.replyMode) ? v.replyMode : 'auto',
+    lead:str(v.lead,400) || null, memory:str(v.memory,1500), memoryAt:Number.isFinite(v.memoryAt) ? v.memoryAt : null,
+    people:v.people.slice(0,32).map(b => farPerson(from,b)).filter(Boolean),
+    pending:v.pending.filter(Number.isSafeInteger).slice(0,8), live:str(v.live,40), note:str(v.note,200), waiting:nat(v.waiting)
+  }
+}
+function farRoundOf(v) {
+  if (!v || typeof v !== 'object' || !v.route) return null
+  const c = v.current
+  return {
+    token:str(v.token,40), route:{mode:str(v.route.mode,20), tags:strs(v.route.tags)}, selecting:v.selecting === true,
+    current:c && typeof c.tag === 'string' ? {tag:clip(c.tag,40), state:str(c.state,20), since:nat(c.since)} : null,
+    queue:strs(v.queue), done:strs(v.done), failed:strs(v.failed), waiting:nat(v.waiting)
+  }
+}
+function farExtra(extra) {
+  if (!extra || typeof extra !== 'object') return {}
+  const error = extra.error
+  if (error && typeof error.code === 'string') {
+    const a = {}
+    for (const [name, value] of Object.entries(error.a || {}).slice(0,8)) if (typeof value === 'string') a[clip(name,20)] = clip(value,300)
+    return {error:{code:Object.hasOwn(messages,error.code) ? error.code : 'unexpected', a,
+      ...(typeof error.client === 'string' && {client:clip(error.client,80)})}}
+  }
+  if (typeof extra.accepted === 'string') return {accepted:clip(extra.accepted,80)}
+  return typeof extra.done === 'string' ? {done:clip(extra.done,20)} : {}
+}
+function farList() {
+  return hosts.flatMap(h => h.online && far.get(h.id)?.state === 'ok' ? far.get(h.id).groups : [])
+}
+function farMachines() {
+  return hosts.map(h => ({id:h.id, name:h.name, online:h.online, state:!h.online ? 'offline' : far.get(h.id)?.state || 'asking'}))
+}
+// The open group of another computer, or what stands in for it until it has arrived.
+function farShown() {
+  const {host, id} = db.remote
+  const h = hosts.find(x => x.id === host), entry = far.get(host)
+  if (h?.online && entry?.state === 'ok' && farRoom?.room && farRoom.host === host && farRoom.id === id) {
+    return {room:{...farRoom.room, log:farRoom.log || []}, round:farRoom.round,
+      far:{host, name:h.name, bots:farRoom.bots || [], hosts:farRoom.hosts || []}}
+  }
+  // Before the first list of paired computers, a missing one is not yet known to be unpaired.
+  const away = !h ? (hostsKnown ? 'unpaired' : 'loading') : !h.online ? 'offline' : ['denied','silent'].includes(entry?.state) ? entry.state : 'loading'
+  const g = entry?.groups.find(x => x.rid === id)
+  return {round:null, room:{
+    id:idOf(host,id), rid:id, host, hostName:hostName(host), title:g?.title || str(db.remote.title,32), avatar:g?.avatar ?? null, away,
+    seen:0, seq:0, replyMode:'auto', lead:null, memory:'', memoryAt:null, people:[], pending:[], log:[], live:'', note:'', waiting:0
+  }}
+}
+// Ask every paired computer for its groups and for the open one. An answer makes that
+// computer send what changes for 45 seconds, so a visible page asks again in time.
+async function reach(force) {
+  if (!force && now() - reached < 15000) return false
+  reached = now()
+  let changed = false
+  if (!force) {
+    try {
+      setHosts(await kettu.call('remote.hosts.list'))
+      if (db.remote && !hosts.some(h => h.id === db.remote.host)) {
+        delete db.remote
+        farRoom = null
+        changed = true
+      }
+    } catch { /* Keep the last list. */ }
+  }
+  for (const id of far.keys()) if (!hosts.some(h => h.id === id)) far.delete(id)
+  for (const h of hosts) {
+    const entry = far.get(h.id) || {groups:[], sig:{}}
+    far.set(h.id,entry)
+    if (!h.online) continue
+    if (entry.asked > (entry.at || 0) && now() - entry.asked > 8000 && entry.state !== 'silent') {
+      Object.assign(entry,{state:'silent', groups:[], sig:{}})
+      changed = true
+    }
+    entry.asked = now()
+    const room = db.remote?.host === h.id ? db.remote.id : null
+    sendPeer(h.id,{op:'watch', room, have:farHave(h.id)}).catch(() => {})
+  }
+  return changed
+}
+function farHave(host) {
+  const open = db.remote?.host === host && farRoom?.host === host && farRoom.id === db.remote.id
+  return {groups:far.get(host)?.sig.groups, ...(open && farRoom.sig)}
+}
+// A command of the page for a group of another computer goes to that computer, which
+// checks it and carries it out. Its answer comes back as a state with the same key.
+const guestTypes = ['send','seen','stop','mode','memory','rename','role','authorize','remove','invite','clear','delete','scan']
+async function forward(m, frame) {
+  const {host, id} = db.remote
+  requireInput(guestTypes.includes(m.type),'far_only')
+  const carry = {type:m.type}
+  for (const key of ['client','text','title','role','mode','key','token']) if (typeof m[key] === 'string') carry[key] = clip(m[key],2000)
+  for (const key of ['on','confirmed']) if (typeof m[key] === 'boolean') carry[key] = m[key]
+  if (Number.isSafeInteger(m.seq)) carry.seq = m.seq
+  if (m.type === 'seen') {
+    sendPeer(host,{op:'page', room:id, m:carry}).catch(() => {})
+    return
+  }
+  const key = await uid()
+  asks.set(key,{host, frame, ...(m.type === 'send' && {client:m.client ?? ''}),
+    timer:setTimeout(() => enqueue(() => failAsk(key,'far_silent')).catch(() => {}),8500)})
+  return new Outside(sendPeer(host,{op:'page', key, room:id, m:carry, have:farHave(host)})
+    .catch(() => enqueue(() => failAsk(key,'far_offline')).catch(() => {})))
+}
+// The page that asked is told why its command did not get through.
+function failAsk(key, code) {
+  const ask = asks.get(key)
+  if (!ask) return
+  clearTimeout(ask.timer)
+  asks.delete(key)
+  const error = {code, a:{name:hostName(ask.host)}, ...('client' in ask && {client:ask.client})}
+  return publish({error},ask.frame)
+}
+// A paired computer answered, or tells what changed while this one is looking.
+async function farIn(from, p) {
+  const entry = far.get(from) || {groups:[], sig:{}}
+  far.set(from,entry)
+  entry.at = now()
+  const here = db.remote?.host === from ? db.remote.id : null
+  // An answer that only says the other computer is there changes nothing on the page.
+  let news = entry.state !== (p.denied === true ? 'denied' : 'ok') ||
+    ['groups','log','bots','view','gone'].some(part => p[part] != null)
+  if (p.denied === true) {
+    Object.assign(entry,{state:'denied', groups:[], sig:{}})
+    if (here) farRoom = null
+  } else {
+    entry.state = 'ok'
+    const sig = p.sig && typeof p.sig === 'object' ? p.sig : {}
+    if (Array.isArray(p.groups)) {
+      entry.groups = p.groups.slice(0,20).map(g => farSummary(from,g)).filter(Boolean)
+      entry.sig.groups = sig.groups
+    }
+    if (here && p.gone === here) {
+      delete db.remote
+      farRoom = null
+      await persist()
+    } else if (here && p.of === here) {
+      if (farRoom?.host !== from || farRoom.id !== here) farRoom = {host:from, id:here, sig:{}}
+      if (Array.isArray(p.log)) {
+        farRoom.log = p.log.slice(-160).map(m => farEntry(from,m)).filter(Boolean)
+        farRoom.sig.log = sig.log
+      }
+      if (p.bots && Array.isArray(p.bots.bots) && Array.isArray(p.bots.hosts)) {
+        farRoom.bots = p.bots.bots.slice(0,400).map(b => farCard(from,b)).filter(Boolean)
+        farRoom.hosts = p.bots.hosts.slice(0,40).filter(h => h && typeof h.id === 'string' && h.id !== selfId)
+          .map(h => ({id:clip(h.id,160), name:str(h.name,60) || clip(h.id,160), online:h.online === true, found:Number.isSafeInteger(h.found) ? h.found : undefined}))
+        farRoom.sig.bots = sig.bots
+      }
+      const room = p.view && farRoomOf(from,p.view.room)
+      if (room?.rid === here) {
+        db.remote.title = room.title
+        Object.assign(farRoom,{room, round:farRoundOf(p.view.round)})
+        farRoom.sig.view = sig.view
+      }
+    }
+  }
+  const ask = validKey(p.key) && asks.get(p.key)
+  if (!ask || ask.host !== from) return news ? publish({sync:true}) : undefined
+  if (p.denied === true) return failAsk(p.key,'far_denied')
+  clearTimeout(ask.timer)
+  asks.delete(p.key)
+  const extra = farExtra(p.extra)
+  return publish(extra, extra.error ? ask.frame : undefined)
+}
+
+// ── This computer's groups, as the pages of paired computers see them ──────────────────
+// Paired computers belong to the same account. Each one is let in unless it was shut out
+// under Sharing. A guest gets what this computer's own page gets, without thumbnails and
+// session ids, and its commands pass the same checks as the commands of this page.
+const guest = h => !(db.closed || []).includes(h)
+function guestGroups() {
+  return db.rooms.map(r => {
+    const g = groupSummary(r)
+    return {...g, avatar:plain(g.avatar), last:g.last && {...g.last, text:clip(g.last.text,240)}}
+  })
+}
+function guestView(r) {
+  const {log, ...room} = viewRoom(r), round = viewRound(r)
+  if (round?.current) delete round.current.sid
+  room.avatar = plain(room.avatar)
+  room.people = room.people.map(({originalAvatar, customized, ...b}) =>
+    ({...b, avatar:b.avatar?.kind === 'photo' ? originalAvatar ?? null : b.avatar}))
+  return {room, round, log:log.map(({sid, native, ...m}) => m)}
+}
+// One message between computers holds 256 KB. A transcript gives up its oldest rows
+// first, the list for invitations its last ones.
+function fit(rows, fromEnd) {
+  let json = JSON.stringify(rows)
+  while (rows.length > 1 && json.length > 50000 && bytes(json) > 150000) {
+    const cut = Math.ceil(rows.length / 8)
+    rows = fromEnd ? rows.slice(0,-cut) : rows.slice(cut)
+    json = JSON.stringify(rows)
+  }
+  return rows
+}
+// Each part travels again only when it changed. A saved row of a transcript never changes,
+// so the room's counter, the number of rows and the first row stand for all of them.
+function guestState(w) {
+  const out = {sig:{}}
+  const part = (name, value, mark = sum(JSON.stringify(value))) => {
+    if (w[name] === mark) return
+    w[name] = out.sig[name] = mark
+    out[name] = value
+  }
+  part('groups',guestGroups())
+  const r = w.room && byId(w.room)
+  if (!r) {
+    if (w.room) out.gone = w.room
+    return out
+  }
+  const {room, round, log} = guestView(r)
+  part('view',{room, round})
+  part('log',log,[r.id, r.seq, r.log.length, r.log[0]?.id].join('.'))
+  part('bots',{bots:fit(available(),true), hosts:hostsFound()})
+  if (out.log) out.log = fit(out.log)
+  return out
+}
+// The transcript and the list for invitations go ahead in messages of their own. What
+// a guest asked is answered even when nothing changed, so that it knows this computer is there.
+function guestSend(host, w, head) {
+  const {log, bots, sig, ...rest} = guestState(w)
+  const {log:logMark, bots:botsMark, ...marks} = sig
+  const sends = []
+  if (log) sends.push({log, sig:{log:logMark}})
+  if (bots) sends.push({bots, sig:{bots:botsMark}})
+  if (head || sends.length || Object.keys(rest).length) sends.push({...head, ...rest, sig:marks})
+  return Promise.all(sends.map(part => sendPeer(host,{op:'state', of:w.room, ...part})))
+    .catch(() => { watchers.delete(host) })
+}
+// After every change here, the guests that are looking get what changed.
+function tell() {
+  if (!db) return
+  for (const [host, w] of watchers) {
+    if (w.until <= now() || !guest(host)) watchers.delete(host)
+    else if (host !== quiet) guestSend(host,w)
+  }
+}
+async function serveGuest(from, p) {
+  const key = validKey(p.key) ? p.key : undefined
+  if (!guest(from)) {
+    watchers.delete(from)
+    return new Outside(sendPeer(from,{op:'state', key, denied:true}).catch(() => {}))
+  }
+  // Whether a member is available is only known once this computer has read its Bots.
+  if (!rosterKnown) await discover(false)
+  const have = p.have && typeof p.have === 'object' ? p.have : {}
+  const w = {room:p.room === 'home' || validKey(p.room) ? p.room : null, until:now() + 45000}
+  for (const name of ['groups','view','log','bots']) if (typeof have[name] === 'string') w[name] = have[name]
+  watchers.set(from,w)
+  let extra, task
+  if (p.op === 'page') {
+    quiet = from
+    try {
+      ({extra, task} = await guestAct(byId(w.room),p.m))
+    } catch (e) {
+      if (!db) throw e
+      extra = {error:pageError(p.m,e)}
+    } finally {
+      quiet = ''
+    }
+  }
+  const sent = guestSend(from,w,{key, extra})
+  return new Outside(task instanceof Outside ? Promise.all([sent,task.promise]) : sent)
+}
+async function guestAct(r, m) {
+  requireInput(m && guestTypes.includes(m.type),'far_only')
+  if (m.type === 'scan') {
+    await discover(true)
+    return {}
+  }
+  requireInput(r,'missing_group')
+  if (m.type === 'seen') {
+    await markSeen(r,m.seq)
+    return {}
+  }
+  if (m.type === 'send') {
+    const client = cap(m.client,80)
+    requireInput(client,'invalid_client')
+    if (posted(r,client)) return {extra:{accepted:client}}
+    let extra
+    const task = await post(r,m,async ack => {
+      extra = ack
+      await commit()
+    })
+    return {extra, task}
+  }
+  if (m.type === 'delete') {
+    requireInput(m.confirmed === true,'confirm_required')
+    await removeRoom(r)
+  } else requireInput(await change(r,m),'far_only')
+  await commit()
+  return {extra:{done:m.type}}
+}
+
 async function publish(extra = {}, frame) {
   const r = currentRoom()
   const msg = {
-    room: viewRoom(r), round: viewRound(r), groups: db.rooms.map(groupSummary),
-    bots: available(), shared: db.shared,
-    hosts: hosts.map(h => ({ ...h, found: peers.find(p => p.id === h.id)?.bots.length })),
+    ...(db.remote ? farShown() : {room:viewRoom(r), round:viewRound(r)}),
+    groups: db.rooms.map(groupSummary).concat(farList()), machines:farMachines(),
+    bots: available(), shared: db.shared, closed:db.closed || [], hosts: hostsFound(),
     warning, ...extra
   }
-  await kettu.call('ui.postMessage', msg, frame ? {frame} : {view:'room'})
+  try { await kettu.call('ui.postMessage', msg, frame ? {frame} : {view:'room'}) }
+  finally { tell() }
 }
 async function notifyViews(extra = {}) {
   await kettu.call('views.refresh').catch(() => {})
@@ -489,6 +895,8 @@ function mentions(text) {
   return out
 }
 const member=(r,tag)=>r.people.find(b=>b.tag===tag)
+// The default assignee alone takes the messages that name nobody. It is always a current member.
+const leadOf=r=>r.lead?r.people.find(b=>b.key===r.lead):undefined
 function peopleInfo(r){return r.people.map(b=>['@'+b.tag,b.name,b.role||'未填写职责',clip(b.label,22)])}
 function words(s){
   const result=new Set()
@@ -547,7 +955,9 @@ function route(r){
 function promptFor(r,a,b,j){
   const ask=j.back?(j.answerBy ? '你刚才求助的成员已经回答。结合回复完成原问题，不再转问。' :
     '你刚才求助的成员未能回答。请根据已有信息完成原问题，说明不确定之处，不再转问。'):
-    j.from?'@'+j.from+' 向你求助，请优先回答这项具体问题：'+j.ask:'请从自己的职责出发回答群主的问题。'
+    j.from?'@'+j.from+' 向你求助，请优先回答这项具体问题：'+j.ask:
+    a.route?.mode==='lead'?'你是本群的默认接单成员。群主这条消息没有点名，只交给了你，其他成员没有收到任务。请直接处理；更适合其他成员的部分，按下面的格式派给对方。':
+    '请从自己的职责出发回答群主的问题。'
   // Reserve the question and instructions. Shrink optional metadata before serialization
   // so that neither a JSON string nor a surrogate pair is cut in half.
   const people = peopleInfo(r)
@@ -751,12 +1161,35 @@ async function advance(r){
     return work(r,b,!!j.retrySubmit)
   }
 }
+// Checked before anything is handed off, so that an unavailable default assignee is
+// reported at once. Such a message never falls back to automatic routing or to everyone.
+async function leadTrouble(b) {
+  if (!b) return 'left'
+  try {
+    if (b.host === SELF) {
+      await refreshLocal()
+      return localBot(b.id) ? '' : 'unavailable'
+    }
+    setHosts(await kettu.call('remote.hosts.list'))
+    return hosts.some(h => h.id === b.host && h.online) ? '' : 'offline'
+  } catch {
+    // Unknown is not unavailable. The handoff itself reports what goes wrong.
+    return ''
+  }
+}
 async function begin(r){
   const q=r.pending.shift()
   if(!q)return
   if (q.mode === 'silent') {
     system(r,'mention_only')
     return commit()
+  }
+  if (q.mode === 'lead') {
+    const reason = await leadTrouble(member(r,q.tags[0]))
+    if (reason) {
+      system(r,'lead_unavailable',{tag:q.tags[0],reason})
+      return commit()
+    }
   }
   const token=await uid()
   const a=r.active={token,seq:q.seq,ticket:q.ticket||'',ownerTag:q.from||'',question:q.text,queue:q.tags.map(tag=>({tag,depth:0})),sent:0,
@@ -766,7 +1199,7 @@ async function begin(r){
   a.route = {mode:q.mode || mode, tags:q.tags}
   a.done = []
   a.failed = []
-  r.note=q.tags.length?'已点名':'正在按职责匹配…'
+  r.note=q.mode==='lead'?'已交给默认接单成员':q.tags.length?'已点名':'正在按职责匹配…'
   await commit()
   if(a.phase==='routing')route(r)
   else return advance(r)
@@ -791,7 +1224,8 @@ async function tick(){
 kettu.on('background.wake',()=>enqueue(tick))
 
 // Same plugin on a paired host. Every job belongs to an explicitly authorized host/Bot pair.
-// The peer never accepts tool names, Kettu request IDs, permission modes or roster edits over the wire.
+// A job never carries tool names, Kettu request IDs, permission modes or roster edits over the wire.
+// What the page of a paired computer asks for a group is a path of its own: see serveGuest.
 function allowed(h,id){return db.shared.some(x=>x.host===h&&x.id===id)}
 function sendPeer(hostId,payload){
   return kettu.call('remote.stream.send',{hostId,channel:CHANNEL,payload})
@@ -852,6 +1286,8 @@ async function remote(from,p){
     await kettu.call('views.refresh',{view:'invite'}).catch(() => {})
     return publish()
   }
+  if(p.op==='state')return farIn(from,p)
+  if(p.op==='watch'||p.op==='page')return serveGuest(from,p)
   if(!validKey(p.key))return
   if(p.op==='help'&&p.p&&typeof p.id==='string'){
     let reply
@@ -942,6 +1378,8 @@ function messageInput(r, value) {
   const unknown = tags.find(tag => !member(r, tag))
   requireInput(!unknown, 'unknown_tag', {tag:unknown})
   requireInput(tags.length || !/(?:^|\s)[@＠]/.test(text), 'invalid_mention')
+  const lead = leadOf(r)
+  if (!tags.length && lead) return {text,tags:[lead.tag],mode:'lead'}
   if (!tags.length && r.replyMode === 'all') return {text,tags:r.people.map(b => b.tag),mode:'all'}
   if (!tags.length && r.replyMode === 'mention') return {text,tags,mode:'silent'}
   return { text, tags }
@@ -952,10 +1390,12 @@ function cancel(r, e, why){
     system(r,e,{},why+' 已提交的任务可能仍会运行，迟到的回复不会入群。')
   }
 }
-async function discover(search) {
+async function discover(search, page) {
   warning=null
   try{await refreshLocal()}catch{roster=[];warning={code:'bots_unavailable', a:{}}}
   await refreshHosts()
+  // An opened page also wants the groups of the paired computers.
+  if(page)await reach(true)
   if(search){
     scan=await uid();peers=[]
     const activeHosts=hosts.filter(h=>h.online)
@@ -1008,6 +1448,11 @@ function removeMember(r,key) {
   cancel(r,'members_changed','成员已变更，停止本轮。')
   r.people=r.people.filter(x=>x.key!==key)
   system(r, 'removed', {tag:b.tag})
+  if (r.lead === key) {
+    // Say which reply mode takes over, so that a return to everyone is never silent.
+    delete r.lead
+    system(r, 'lead_cleared', {tag:b.tag, mode:r.replyMode || 'auto'})
+  }
 }
 async function newRoom(title,keys = []) {
   const name=cap(title,32);requireInput(name,'name_required')
@@ -1018,80 +1463,61 @@ async function newRoom(title,keys = []) {
   db.rooms.unshift(room)
   return room
 }
-async function ui({view,message:m,frame}){
-  if(view!=='room'||!m)return
-  const r=currentRoom()
-  if (m.type === 'send') {
-    const client = cap(m.client, 80)
-    requireInput(client, 'invalid_client')
-    const target = byId(m.room)
-    if (target && (target.recentClients?.includes(client) ||
-        target.log.some(x => x.client === client) || target.pending.some(q => q.client === client))) {
-      return publish({accepted:m.client}, frame)
-    }
+// Whether this message of a page was taken before, under the id the page gave it.
+function posted(r, client) {
+  return r.recentClients?.includes(client) || r.log.some(x => x.client === client) ||
+    r.pending.some(q => q.client === client)
+}
+// The owner's message, from this computer's page or from the page of a paired computer.
+async function post(r, m, done) {
+  const input = messageInput(r, m.text)
+  say(r,'我',input.text,'','owner')
+  r.log.at(-1).client = cap(m.client,80)
+  r.pending.push({...input, seq:r.seq, client:cap(m.client,80)})
+  await done({accepted:m.client})
+  if (!r.active) return begin(r)
+}
+async function removeRoom(r) {
+  const previous = db.rooms, selected = db.selected
+  db.rooms = db.rooms.filter(room => room !== r)
+  if (selected === r.id) db.selected = db.rooms[0]?.id ?? null
+  // Remove the reference first so an interrupted write cannot break startup.
+  await persist()
+  try {
+    await kettu.call('storage.delete', STORE+'-'+r.id)
+    saved.delete(r.id)
+  } catch {
+    db.rooms = previous
+    db.selected = selected
+    await persist()
+    throw problem('storage_write')
   }
-  if(m.type==='open'||m.type==='scan'){
-    await discover(m.type==='scan')
-    return publish({},frame)
-  }
-  if(m.type==='pick'){
-    requireInput(byId(m.id),'missing_group')
-    db.selected=m.id;return commit()
-  }
-  requireInput(m.room===r.id,'switched')
-  requireInput(r.id || ['create','share'].includes(m.type),'missing_group')
-  if (m.type === 'focus') {
-    const sid = m.id != null ? r.log.find(item => item.kind === 'bot' && item.id === m.id)?.sid :
-      r.active && r.active.token === m.token && r.active.job?.sid
-    requireInput(sid, 'no_session')
-    try { await kettu.call('ui.focusSession',sid) }
-    catch { throw problem('no_session') }
-    return
-  }
-  if (m.type === 'seen') return markSeen(r,m.seq)
-  if (m.type === 'clear' || m.type === 'delete') {
+}
+// A change to one group. The caller saves it and answers whoever asked.
+function change(r, m) {
+  if (m.type === 'clear') {
     requireInput(m.confirmed === true, 'confirm_required')
-    if (m.type === 'delete') {
-      const previous = db.rooms
-      db.rooms = db.rooms.filter(room => room !== r)
-      db.selected = db.rooms[0]?.id ?? null
-      // Remove the reference first so an interrupted write cannot break startup.
-      await persist()
-      try {
-        await kettu.call('storage.delete', STORE+'-'+r.id)
-        saved.delete(r.id)
-      } catch {
-        db.rooms = previous
-        db.selected = r.id
-        await persist()
-        throw problem('storage_write')
-      }
-    } else {
-      end(r)
-      r.pending = []
-      const ids = r.log.filter(m => m.client).map(m => m.client)
-      r.recentClients = [...(r.recentClients || []), ...ids].slice(-160)
-      r.log = []
-      pruneHelpWindow(r)
-      r.seen = r.seq
-    }
-  }else if(m.type==='create'){
-    const room = await newRoom(m.title,m.keys)
-    db.selected = room.id
+    end(r)
+    r.pending = []
+    const ids = r.log.filter(m => m.client).map(m => m.client)
+    r.recentClients = [...(r.recentClients || []), ...ids].slice(-160)
+    r.log = []
+    pruneHelpWindow(r)
+    r.seen = r.seq
   }else if(m.type==='avatar'){
     editAvatar(r,m)
   }else if(m.type==='mode'){
-    requireInput(['auto','all','mention'].includes(m.mode),'invalid_mode')
-    r.replyMode = m.mode
+    requireInput(['auto','all','mention','lead'].includes(m.mode),'invalid_mode')
+    if (m.mode === 'lead') {
+      // The earlier mode stays stored for the day the default assignee leaves the group.
+      requireInput(r.people.some(b => b.key === m.key),'missing_member')
+      r.lead = m.key
+    } else {
+      r.replyMode = m.mode
+      delete r.lead
+    }
   }else if(m.type==='rename'){
     requireInput(cap(m.title,32),'name_required');r.title=cap(m.title,32)
-  }else if(m.type==='share'){
-    requireInput(hosts.some(h=>h.id===m.host)||allowed(m.host,m.id),'missing_host')
-    db.shared=db.shared.filter(x=>x.id!==m.id||x.host!==m.host)
-    if(m.on){
-      requireInput(localBot(m.id),'refresh_local')
-      db.shared.push({host:m.host,id:m.id})
-    }else db.jobs=db.jobs.filter(j=>j.from!==m.host||j.id!==m.id)
   }else if(m.type==='invite'){
     inviteMember(r,m.key,m.role)
   }else if(m.type==='remove'){
@@ -1118,21 +1544,87 @@ async function ui({view,message:m,frame}){
   }else if(m.type==='stop'){
     requireInput(r.active?.token===m.token || !r.active,'stale_round')
     cancel(r,'stopped','群主已停止后续发言。')
-  }else if(m.type==='send'){
-    const input = messageInput(r, m.text)
-    const {text} = input
-    say(r,'我',text,'','owner')
-    r.log[r.log.length-1].client=cap(m.client,80)
-    r.pending.push({...input,seq:r.seq,client:cap(m.client,80)})
-    await commit({accepted:m.client})
-    if(!r.active)return begin(r)
+  }else return false
+  return true
+}
+async function ui({view,message:m,frame}){
+  if(view!=='room'||!m)return
+  const r=currentRoom()
+  if (m.type === 'send') {
+    const client = cap(m.client, 80)
+    requireInput(client, 'invalid_client')
+    const target = byId(m.room)
+    if (target && posted(target,client)) return publish({accepted:m.client}, frame)
+  }
+  if(m.type==='open'||m.type==='scan'){
+    if (m.type==='scan' && db.remote) sendPeer(db.remote.host,{op:'page',room:db.remote.id,m:{type:'scan'}}).catch(() => {})
+    await discover(m.type==='scan',true)
+    return publish({},frame)
+  }
+  if(m.type==='pick'){
+    const at = spot(m.id), moved = at || db.remote
+    requireInput(at ? farList().some(g => g.id === m.id) : byId(m.id),'missing_group')
+    // Its name is kept with it, for the times its computer cannot be asked.
+    if (at) db.remote = {...at, title:farList().find(g => g.id === m.id).title}
+    else {
+      db.selected = m.id
+      delete db.remote
+    }
+    farRoom = null
+    await commit()
+    // The other computer starts or stops sending the group that was opened or left.
+    if (moved) await reach(true)
     return
-  }else return
+  }
+  // What belongs to this computer stays here, whichever group is open.
+  const own = ['create','share','guest'].includes(m.type)
+  requireInput(m.room===(db.remote ? idOf(db.remote.host,db.remote.id) : r.id),'switched')
+  if (db.remote && !own) return forward(m,frame)
+  requireInput(r.id || own,'missing_group')
+  if (m.type === 'focus') {
+    const sid = m.id != null ? r.log.find(item => item.kind === 'bot' && item.id === m.id)?.sid :
+      r.active && r.active.token === m.token && r.active.job?.sid
+    requireInput(sid, 'no_session')
+    try { await kettu.call('ui.focusSession',sid) }
+    catch { throw problem('no_session') }
+    return
+  }
+  if (m.type === 'seen') return markSeen(r,m.seq)
+  if (m.type === 'send') return post(r,m,commit)
+  if (m.type === 'delete') {
+    requireInput(m.confirmed === true, 'confirm_required')
+    await removeRoom(r)
+  }else if(m.type==='create'){
+    const room = await newRoom(m.title,m.keys)
+    db.selected = room.id
+    delete db.remote
+    farRoom = null
+  }else if(m.type==='share'){
+    requireInput(hosts.some(h=>h.id===m.host)||allowed(m.host,m.id),'missing_host')
+    db.shared=db.shared.filter(x=>x.id!==m.id||x.host!==m.host)
+    if(m.on){
+      requireInput(localBot(m.id),'refresh_local')
+      db.shared.push({host:m.host,id:m.id})
+    }else db.jobs=db.jobs.filter(j=>j.from!==m.host||j.id!==m.id)
+  }else if(m.type==='guest'){
+    // Shutting a paired computer out of this computer's groups, or letting it back in.
+    requireInput(hosts.some(h=>h.id===m.host)||(db.closed||[]).includes(m.host),'missing_host')
+    db.closed=(db.closed||[]).filter(h=>h!==m.host)
+    if(m.on!==true){
+      db.closed.push(m.host)
+      watchers.delete(m.host)
+      sendPeer(m.host,{op:'state',denied:true}).catch(() => {})
+    }
+  }else if(!change(r,m))return
   await commit({done:m.type})
 }
 kettu.on('ui.message', event => {
   if (event.view === 'room' && event.message?.type === 'sync') {
-    return enqueue(syncLocal).catch(() => {})
+    return enqueue(async () => {
+      // A visible page also keeps the groups of paired computers coming.
+      if (await reach(false)) await publish({sync:true})
+      return syncLocal()
+    }).catch(() => {})
   }
   return enqueue(async () => {
     try {
@@ -1217,7 +1709,7 @@ function historyRow(r, m, locale) {
   if (m.kind === 'system') {
     const failure = m.e === 'unfinished'
     const title = m.e && Object.hasOwn(messages, m.e) ? eventText(locale, m.e, m.a) : m.text
-    const row = { id, icon:failure || m.e === 'no_match' ? 'alert' : 'info', title:cap(title, 200) }
+    const row = { id, icon:failure || ['no_match','lead_unavailable'].includes(m.e) ? 'alert' : 'info', title:cap(title, 200) }
     if (failure) row.badges = [{text:t(locale, 'incomplete'), tone:'danger'}]
     return row
   }
@@ -1291,14 +1783,19 @@ function composeView(r, locale, to) {
     tags = next
   }
   const description = disabled ? t(locale, 'no_members') : t(locale, 'quota', {tags})
+  const lead = leadOf(r)
+  const placeholder = lead ? t(locale,'leadPrompt',{tag:lead.tag}) :
+    t(locale,r.replyMode === 'mention' ? 'mentionPrompt' : r.replyMode === 'all' ? 'allPrompt' : 'placeholder')
+  const automatic = lead ? cap(t(locale,'lead')+' · @'+lead.tag,80) :
+    t(locale,r.replyMode === 'mention' ? 'only' : r.replyMode === 'all' ? 'allPrompt' : 'automatic')
   return {
     scope:[groupTitle(r, locale)],
     fields:[{
       key:'text', type:'text', label:t(locale, 'message'), required:true, lines:5,
-      maxLength:1800, description, placeholder:t(locale,r.replyMode === 'mention' ? 'mentionPrompt' : r.replyMode === 'all' ? 'allPrompt' : 'placeholder')
+      maxLength:1800, description, placeholder
     },{
       key:'to', type:'choice', label:t(locale,'target'), value:to || 'auto',
-      options:[{value:'auto',label:t(locale,r.replyMode === 'mention' ? 'only' : r.replyMode === 'all' ? 'allPrompt' : 'automatic')},{value:'all',label:t(locale,'all')},
+      options:[{value:'auto',label:automatic},{value:'all',label:t(locale,'all')},
         ...r.people.map(b => ({value:nativeKey(b),label:cap('@'+b.tag+' · '+b.name,80)}))]
     }],
     submit:{id:'send', label:t(locale, 'send'), primary:true, disabled}
@@ -1331,7 +1828,8 @@ function peopleView(r, inviting, locale) {
     const state = memberState(b)
     return {
       id, title:b.name, subtitle:cap(['@'+tag,computer,b.role].filter(Boolean).join(' · '),300),
-      badges:[{text:t(locale,state),tone:state === 'ok' ? 'success' : 'neutral'}],
+      badges:[{text:t(locale,state),tone:state === 'ok' ? 'success' : 'neutral'},
+        ...(!inviting && b.key === r.lead ? [{text:t(locale,'lead'),tone:'info'}] : [])],
       actions:inviting ? [{id:'add',label:t(locale,'add'),disabled:r.people.length >= 32}] : [
         {id:'write',label:t(locale,'write'),open:openView('compose',r.id,{to:id})},
         {id:'remove',label:t(locale,'remove'),destructive:true,confirm:t(locale,'remove_confirm',{tag})}
